@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+- **MCP server.** `pnpm mcp` serves seven read-only tools to AI assistants over Streamable HTTP (`/mcp`) or stdio (`--stdio`): `get_blueprint_rules`, `validate_blueprint`, `create_share_link`, `render_diagram`, `import_source`, `diff_diagrams` and `check_drift`. They call the same modules as the studio and the command line tool, so a share link from the server opens exactly the diagram it validated. The interactive HTML export is left out: at about a megabyte it is too large to pass through an assistant.
+- **Microsoft 365 Copilot agent.** `m365-agent/` is a declarative agent (Agents Toolkit project) that uses the server through a dev tunnel, with no authentication for now. [docs/m365-copilot.md](./docs/m365-copilot.md) covers setup, other MCP clients, troubleshooting and the security trade-offs.
+- **Dev dependencies.** `@modelcontextprotocol/sdk` and `zod`, as dev dependencies so the GitHub Action's install stays as small as before.
+
 ## 3.1.1
 
 Documentation only; the app is unchanged from 3.1.0.

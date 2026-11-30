@@ -47,6 +47,8 @@ The GIF below was recorded with the studio's own GIF export, with Ticket Databas
   - Mermaid is import only: saving a diagram opened from a `.mmd` file offers a Blueprint file instead. **Check for Drift** compares an imported diagram with a newer copy of its source file.
 - **Export and share**
   - Blueprint file (`.blueprint.md`, YAML frontmatter plus a Mermaid block), Blueprint JSON, self-contained interactive HTML, SVG, PNG and a looping GIF, plus a share link that holds the whole diagram.
+- **MCP server for AI assistants**
+  - `pnpm mcp` exposes validate, import, render, diff, drift and share-link tools to Microsoft 365 Copilot, GitHub Copilot, Claude or any MCP client. See the [Microsoft 365 Copilot guide](./docs/m365-copilot.md).
 - **Command line and GitHub Action**
   - `pnpm conduitcraft render`, `check`, `diff` and `drift` work on Blueprint files, JSON and Mermaid with no browser. The [GitHub Action](./action.yml) checks and renders the diagrams in a repository and comments on pull requests with what changed.
 
@@ -61,6 +63,8 @@ The [showcase walkthrough](./docs/showcase.md) explains the example a new visito
 ![The showcase: Marquee flash-sale ticketing](docs/images/showcase-design.jpg)
 
 The [LLM rules](./docs/llm-rules.md) let any AI chat convert an architecture image, whiteboard photo, draw.io file or Mermaid diagram into a Blueprint file you can open and edit. Paste the rules and your diagram into the chat, save the reply as `name.blueprint.md`, and drop it on the canvas. **Copy LLM Rules** in the command palette copies them.
+
+The [MCP server](./docs/m365-copilot.md) lets AI assistants use ConduitCraft directly: validate a Blueprint against the Review rules, import Compose, Kubernetes, OpenAPI, AsyncAPI, traces, draw.io or Excalidraw, compare versions, and make share links. `pnpm mcp` serves it over HTTP, or over stdio with `--stdio`. The guide includes a ready Microsoft 365 Copilot agent (`m365-agent/`) and how to reach a local server through a dev tunnel.
 
 ## Quick Start
 

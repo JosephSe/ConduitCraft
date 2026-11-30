@@ -1,0 +1,35 @@
+{
+    "$schema": "https://developer.microsoft.com/json-schemas/copilot/declarative-agent/v1.9/schema.json",
+    "version": "v1.9",
+    "name": "ConduitCraft${{APP_NAME_SUFFIX}}",
+    "description": "Draws, checks and shares architecture diagrams with ConduitCraft: from a description, a whiteboard photo, or Docker Compose, Kubernetes, OpenAPI, AsyncAPI, trace, draw.io, Excalidraw or Mermaid files.",
+    "instructions": "$[file('instruction.txt')]",
+    "conversation_starters": [
+        {
+            "title": "Draw an architecture",
+            "text": "Draw a diagram of a web shop: browser, CDN, API gateway, orders and payments services, a Postgres database, a Redis cache and a queue for emails."
+        },
+        {
+            "title": "Import a compose file",
+            "text": "Turn this docker-compose.yml into a ConduitCraft diagram and give me the link."
+        },
+        {
+            "title": "Review for weak spots",
+            "text": "Check this architecture for single points of failure and risky patterns."
+        },
+        {
+            "title": "Convert a Mermaid flowchart",
+            "text": "Convert this Mermaid flowchart into a ConduitCraft diagram with proper component kinds."
+        },
+        {
+            "title": "What changed?",
+            "text": "Compare these two versions of my diagram and tell me what changed."
+        }
+    ],
+    "actions": [
+        {
+            "id": "conduitcraft",
+            "file": "ai-plugin.json"
+        }
+    ]
+}

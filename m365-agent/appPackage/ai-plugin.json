@@ -1,0 +1,23 @@
+{
+    "$schema": "https://developer.microsoft.com/json-schemas/copilot/plugin/v2.4/schema.json",
+    "schema_version": "v2.4",
+    "name_for_human": "ConduitCraft",
+    "namespace": "conduitcraft",
+    "description_for_human": "Validate, import, render, compare and share ConduitCraft architecture diagrams.",
+    "description_for_model": "Tools for ConduitCraft architecture diagrams (Blueprint files). Use get_blueprint_rules before writing a Blueprint by hand, validate_blueprint after writing one, create_share_link to give the user a link that opens it in the studio, import_source for Docker Compose, Kubernetes, OpenAPI, AsyncAPI, trace, draw.io, Excalidraw or Mermaid text, diff_diagrams to compare versions and check_drift to compare an imported diagram with its source file.",
+    "functions": [],
+    "runtimes": [
+        {
+            "type": "RemoteMCPServer",
+            "auth": {
+                "type": "None"
+            },
+            "spec": {
+                "url": "${{MCP_SERVER_URL}}/mcp"
+            },
+            "run_for_functions": [
+                "*"
+            ]
+        }
+    ]
+}
