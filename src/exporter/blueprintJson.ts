@@ -127,6 +127,7 @@ function coerceLevel(raw: unknown, depth: number): LevelContent | null {
   };
   const frames = coerceFrames(raw.frames);
   if (frames.length) level.frames = frames;
+  if (raw.diagramKind === 'flowchart') level.diagramKind = 'flowchart';
   dropDanglingFrameIds(level.nodes, frames);
   return level;
 }
@@ -291,6 +292,7 @@ export function parseBlueprintJson(text: string): BlueprintJsonResult {
   if (pages.length) doc.pages = pages;
   if (typeof source.pageTitle === 'string') doc.pageTitle = source.pageTitle;
   if (typeof source.pageId === 'string') doc.pageId = source.pageId;
+  if (source.diagramKind === 'flowchart') doc.diagramKind = 'flowchart';
   normalizePages(doc);
   pruneDanglingChaos(doc);
   expandStageToFit(doc);

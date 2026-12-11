@@ -389,6 +389,7 @@ export function getPaletteCommands(deps: PaletteDeps): PaletteCommand[] {
       category: 'Mode & View',
       keywords: ['data', 'telemetry', 'trace', 'simulation', 'stream'],
       run: () => {
+        if (app.doc.diagramKind === 'flowchart') return;
         const radio = document.querySelector<HTMLInputElement>('input[name="workspace-mode"][value="data"]');
         if (radio) {
           radio.checked = true;
@@ -404,6 +405,7 @@ export function getPaletteCommands(deps: PaletteDeps): PaletteCommand[] {
       category: 'Mode & View',
       keywords: ['review', 'insights', 'lint', 'issues', 'spof', 'cycle', 'orphan', 'latency', 'budget'],
       run: () => {
+        if (app.doc.diagramKind === 'flowchart') return;
         const radio = document.querySelector<HTMLInputElement>('input[name="workspace-mode"][value="review"]');
         if (radio) {
           radio.checked = true;
@@ -1057,7 +1059,19 @@ export function getPaletteCommands(deps: PaletteDeps): PaletteCommand[] {
       subtitle: 'A new blank diagram in this file',
       category: 'Canvas & Layout',
       keywords: ['page', 'tab', 'sheet', 'new'],
-      run: () => void import('./pageMenu').then((m) => m.runPageAction('add')),
+      run: () => void import('./pageMenu').then((m) => {
+        const btn = document.getElementById('page-add');
+        const rect = btn?.getBoundingClientRect();
+        m.openAddPageMenu(rect?.left ?? 24, rect?.bottom ?? window.innerHeight - 48, btn ?? undefined);
+      }),
+    },
+    {
+      id: 'page-add-flowchart',
+      title: 'Add flowchart page',
+      subtitle: 'A new blank flowchart in this file',
+      category: 'Canvas & Layout',
+      keywords: ['page', 'tab', 'flowchart', 'flow', 'new'],
+      run: () => void import('./pageMenu').then((m) => m.runPageAction('add-flowchart')),
     },
     {
       id: 'page-duplicate',

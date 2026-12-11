@@ -47,6 +47,7 @@
             <span class="visually-hidden">, edit title and document properties</span>
           </button>
           <span class="save-state" id="save-status-pill" data-status="saved" aria-live="polite">Saved</span>
+          <span class="doc-kind-mark" id="doc-kind-mark" hidden>Flowchart</span>
         </div>
       </div>
     </div>
@@ -204,7 +205,7 @@
       <!-- Page tabs (D10): one tab per diagram in the file -->
       <div class="page-strip" id="page-strip" data-island>
         <div class="page-tabs" id="page-tabs" role="tablist" aria-label="Pages"></div>
-        <button type="button" class="page-add" id="page-add" aria-label="Add page" data-tip="Add page" data-tip-pos="top">
+        <button type="button" class="page-add" id="page-add" aria-label="Add page" aria-haspopup="menu" data-tip="Add page" data-tip-pos="top">
           <svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         </button>
         <button type="button" class="sw-key-btn" id="btn-legend-key" aria-expanded="false" aria-controls="legend-card" data-tip="What the colours mean" data-tip-pos="top" hidden>Key</button>

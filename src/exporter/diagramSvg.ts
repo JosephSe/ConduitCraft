@@ -284,6 +284,31 @@ function actorMarkup(node: DiagramNode, pal: Palette): string {
   return `${figure}<rect x="${cx - w / 2}" y="${captionY - 16}" width="${w}" height="${node.subtitle ? 36 : 24}" rx="10" fill="${pal.surface}" stroke="${pal.border}"/><text x="${cx}" y="${captionY}" text-anchor="middle" font-family="${SANS}" font-size="15" font-weight="700" fill="${pal.ink}">${caption}</text>${role}`;
 }
 
+function flowchartPlate(
+  node: DiagramNode,
+  pal: Palette,
+  isSelected: boolean,
+  direction: 'LR' | 'TD',
+  isPrint: boolean,
+  opacityAttr: string,
+): string {
+  const cx = node.x + node.width / 2;
+  const showSub = Boolean(node.subtitle) && node.height >= 68;
+  const titleY = node.y + node.height / 2 + (showSub ? -4 : 6);
+  const sub = showSub
+    ? `<text x="${cx}" y="${node.y + node.height / 2 + 16}" text-anchor="middle" font-family="${MAP_FONT}" font-size="12" fill="${pal.secondary}">${escapeXml(node.subtitle)}</text>`
+    : '';
+  const mark =
+    node.shape === 'diamond' && !node.title.trim().endsWith('?')
+      ? `<text x="${cx}" y="${node.y + 18}" text-anchor="middle" font-family="${MAP_FONT}" font-size="11" fill="${pal.muted}">?</text>`
+      : '';
+  const rule =
+    node.shape === 'card'
+      ? `<rect x="${node.x + 5}" y="${node.y + 5}" width="${node.width - 10}" height="${node.height - 10}" rx="8" fill="none" stroke="${pal.border}" stroke-width="1"/>`
+      : '';
+  return `<g${opacityAttr}>${nodeOutline(node, pal, isSelected, direction, isPrint)}${rule}${mark}<text x="${cx}" y="${titleY}" text-anchor="middle" font-family="${MAP_FONT}" font-size="17" font-weight="600" fill="${pal.ink}">${escapeXml(node.title)}</text>${sub}</g>`;
+}
+
 function nodeMarkup(
   node: DiagramNode,
   pal: Palette,
@@ -292,12 +317,17 @@ function nodeMarkup(
   spotlight = false,
   direction: 'LR' | 'TD' = 'LR',
   isPrint = false,
+  flowchart = false,
 ): string {
   const isSelected = selection?.type === 'multi' && selection.ids.includes(node.id);
   const isRelated = Boolean(related?.has(node.id));
   const isDimmed = spotlight && !isSelected && !isRelated;
   const opacityAttr = isDimmed ? ' opacity="0.28"' : '';
   const statusBadge = statusBadgeSvg(node, pal);
+
+  if (flowchart) {
+    return flowchartPlate(node, pal, isSelected, direction, isPrint, opacityAttr);
+  }
 
   if (node.kind === 'actor') {
     return `<g${opacityAttr}>${actorMarkup(node, pal)}${statusBadge}</g>`;
@@ -541,7 +571,7 @@ export function renderDiagramSvg(
   // under the wires; from the lowest component up, everything is drawn in stack order above them.
   const zIndex = stackZIndices(doc);
   const drawn = (s: StackItem) =>
-    s.kind === 'node' ? nodeMarkup(s.item, pal, selection, related, spotlight, doc.direction, isPrint) : noteMarkup(s.item);
+    s.kind === 'node' ? nodeMarkup(s.item, pal, selection, related, spotlight, doc.direction, isPrint, doc.diagramKind === 'flowchart') : noteMarkup(s.item);
   const stack = stackOrder(doc);
   const notes = stack.filter((s) => zIndex.get(s.item.id) === undefined).map(drawn).join('');
   const nodes = stack.filter((s) => zIndex.get(s.item.id) !== undefined).map(drawn).join('');

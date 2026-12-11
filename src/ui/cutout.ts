@@ -30,8 +30,8 @@ export interface CutoutSource {
   icon?: NodeIconName;
   shape?: NodeShape;
   queue?: NodeQueue;
-  /** Stencils keep the queue on `preset`, the same place `createNodeFromStencil` reads it. */
-  preset?: { queue?: NodeQueue };
+  /** Stencils keep the queue and the compact flowchart size on `preset`. */
+  preset?: { queue?: NodeQueue; width?: number; height?: number };
   width?: number;
   height?: number;
   direction?: 'LR' | 'TD';
@@ -47,6 +47,7 @@ export interface CutoutDrawing {
 }
 
 function nodeBox(source: CutoutSource): { width: number; height: number } {
+  if (source.preset?.width && source.preset.height) return { width: source.preset.width, height: source.preset.height };
   if (source.width && source.height) return { width: source.width, height: source.height };
   return getNodeDimensions(source.kind as NodeKind);
 }

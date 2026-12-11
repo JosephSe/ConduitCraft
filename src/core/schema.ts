@@ -7,7 +7,7 @@
  * To change the schema: bump `CURRENT_SCHEMA_VERSION`, add `MIGRATIONS[oldVersion]` that returns the document in
  * the next version's shape, and add a round-trip test (JSON, share link) for each new field.
  */
-export const CURRENT_SCHEMA_VERSION = 15;
+export const CURRENT_SCHEMA_VERSION = 16;
 
 type RawDocument = Record<string, unknown>;
 
@@ -45,6 +45,8 @@ export const MIGRATIONS: Record<number, (doc: RawDocument) => RawDocument> = {
   // 14 -> 15: note cards may be callout note cards (`variant: 'callout'`, `anchorId`, `dx`, `dy`, `tone`). Optional,
   // so nothing to rewrite.
   14: (doc) => doc,
+  // 15 -> 16: a page or level may carry `diagramKind: 'flowchart'`. Absent means an architecture map, so nothing to rewrite.
+  15: (doc) => doc,
 };
 
 export type MigrateResult = { ok: true; doc: RawDocument; from: number } | { ok: false; error: string };

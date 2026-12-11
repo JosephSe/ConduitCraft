@@ -2,7 +2,7 @@
  * Structural page edits (D10): add, duplicate, delete, rename and move, as pure functions on a whole document.
  * Split from `pages.ts` so the studio loads them with the page menu instead of in the entry bundle.
  */
-import type { DiagramDocument, DiagramPage } from '../types';
+import type { DiagramDocument, DiagramKind, DiagramPage } from '../types';
 import { FIRST_PAGE_ID, MAX_PAGES, defaultPageTitle, pageCount, pageList, uniquePageId } from './pages';
 
 function emptyPage(id: string, title: string): DiagramPage {
@@ -27,6 +27,7 @@ function toList(doc: DiagramDocument): DiagramPage[] {
     zones: doc.zones,
     notesCards: doc.notesCards,
     ...(doc.frames?.length ? { frames: doc.frames } : {}),
+    ...(doc.diagramKind === 'flowchart' ? { diagramKind: 'flowchart' as const } : {}),
     stageWidth: doc.stageWidth,
     stageHeight: doc.stageHeight,
   };
@@ -45,6 +46,8 @@ function fromList(shell: DiagramDocument, list: DiagramPage[]): DiagramDocument 
   else delete out.pageId;
   if (first.title !== defaultPageTitle(0)) out.pageTitle = first.title;
   else delete out.pageTitle;
+  if (first.diagramKind === 'flowchart') out.diagramKind = 'flowchart';
+  else delete out.diagramKind;
   if (rest.length) out.pages = rest;
   else delete out.pages;
   return out;
@@ -57,10 +60,11 @@ export interface PageEdit {
 }
 
 /** Add a blank page after the last one and open it. Null at the page limit. */
-export function addPage(whole: DiagramDocument, title?: string): PageEdit | null {
+export function addPage(whole: DiagramDocument, title?: string, kind?: DiagramKind): PageEdit | null {
   if (pageCount(whole) >= MAX_PAGES) return null;
   const list = toList(structuredClone(whole));
   const page = emptyPage(uniquePageId(list.map((p) => p.id)), title?.trim() || freshTitle(whole));
+  if (kind === 'flowchart') page.diagramKind = 'flowchart';
   page.stageWidth = whole.stageWidth;
   page.stageHeight = whole.stageHeight;
   list.push(page);

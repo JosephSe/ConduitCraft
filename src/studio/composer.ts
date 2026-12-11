@@ -6,7 +6,7 @@
  */
 import '../styles/composer.css';
 import { TONE_CSS } from '../shared/tones';
-import { findStencil } from '../templates/presets';
+import { FLOWCHART_STENCILS, findFlowchartStencil, findStencil } from '../templates/presets';
 import { renderCutoutMarkup, CUTOUT_HEIGHT, CUTOUT_WIDTH } from '../ui/cutout';
 import { arm, disarm, setFavourite } from './dock';
 import { FAVOURITE_COUNT } from './dockFavourites';
@@ -42,6 +42,17 @@ const GROUPS: Array<{ label: string; items: Item[] }> = [
 ];
 
 let composer: HTMLElement | null = null;
+let builtKind: 'architecture' | 'flowchart' | null = null;
+
+function openKind(): 'architecture' | 'flowchart' {
+  return document.documentElement.dataset.diagramKind === 'flowchart' ? 'flowchart' : 'architecture';
+}
+
+function catalogGroups(): Array<{ label: string; items: Item[] }> {
+  if (openKind() !== 'flowchart') return GROUPS;
+  const structure = GROUPS[GROUPS.length - 1];
+  return [{ label: 'Flowchart', items: FLOWCHART_STENCILS.map((s) => ({ id: s.id })) }, structure];
+}
 let input: HTMLInputElement | null = null;
 let listEl: HTMLElement | null = null;
 let demo: HTMLElement | null = null;
@@ -218,10 +229,11 @@ function applyFilter(): void {
       const customName = displayName(raw.replace(/\s+/g, ' '));
       fallbackGroup.hidden = false;
       fallbackBtn.hidden = false;
-      fallbackBtn.dataset.stencilId = 'service';
+      const step = openKind() === 'flowchart';
+      fallbackBtn.dataset.stencilId = step ? 'flow-step' : 'service';
       fallbackBtn.dataset.named = customName;
-      fallbackBtn.setAttribute('aria-label', `Service, named ${customName}`);
-      fallbackLabelEl.textContent = `Nothing matches “${raw}”. Press ↵ to add a service with that name.`;
+      fallbackBtn.setAttribute('aria-label', `${step ? 'Step' : 'Service'}, named ${customName}`);
+      fallbackLabelEl.textContent = `Nothing matches “${raw}”. Press ↵ to add a ${step ? 'step' : 'service'} with that name.`;
       fallbackNoteEl.textContent = `named ${customName}`;
     } else {
       fallbackGroup.hidden = true;
@@ -283,7 +295,7 @@ function makeItem(item: Item): HTMLButtonElement {
       findPaletteCommand(command)?.run();
     });
   } else {
-    const stencil = findStencil(item.id);
+    const stencil = findStencil(item.id) ?? findFlowchartStencil(item.id);
     if (!stencil) return btn;
     name.textContent = stencil.paletteTitle;
     btn.dataset.title = stencil.paletteTitle;
@@ -313,6 +325,7 @@ function buildFallbackGroup(): HTMLElement {
   grid.className = 'composer-grid';
   grid.setAttribute('role', 'presentation');
 
+  const stencil = (openKind() === 'flowchart' ? findFlowchartStencil('flow-step') : findStencil('service'))!;
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'composer-item composer-item--fallback';
@@ -321,10 +334,8 @@ function buildFallbackGroup(): HTMLElement {
   btn.setAttribute('aria-selected', 'false');
   btn.tabIndex = -1;
   btn.hidden = true;
-  btn.dataset.stencilId = 'service';
-  btn.dataset.title = 'Service';
-
-  const stencil = findStencil('service')!;
+  btn.dataset.stencilId = stencil.id;
+  btn.dataset.title = stencil.paletteTitle;
   const cut = document.createElement('span');
   cut.className = 'cut';
   cut.style.setProperty('--t', TONE_CSS[stencil.accent][0]);
@@ -386,31 +397,7 @@ function build(): HTMLElement {
   listEl.setAttribute('role', 'listbox');
   listEl.setAttribute('aria-label', 'Components');
 
-  standardButtons = [];
-  for (const group of GROUPS) {
-    const section = document.createElement('section');
-    section.className = 'composer-group';
-    section.setAttribute('role', 'group');
-    section.setAttribute('aria-label', group.label);
-
-    const heading = document.createElement('div');
-    heading.className = 'composer-group-label';
-    heading.setAttribute('aria-hidden', 'true');
-    heading.textContent = group.label;
-    section.appendChild(heading);
-
-    const grid = document.createElement('div');
-    grid.className = 'composer-grid';
-    grid.setAttribute('role', 'presentation');
-    for (const item of group.items) {
-      const btn = makeItem(item);
-      standardButtons.push(btn);
-      grid.appendChild(btn);
-    }
-    section.appendChild(grid);
-    listEl.appendChild(section);
-  }
-  listEl.appendChild(buildFallbackGroup());
+  fillCatalog();
 
   const side = document.createElement('div');
   side.className = 'composer-side';
@@ -447,6 +434,12 @@ function build(): HTMLElement {
   });
 
   document.getElementById('slot-s')?.appendChild(el);
+  new MutationObserver(() => {
+    if (!builtKind || builtKind === openKind()) return;
+    builtKind = null;
+    fillCatalog();
+    applyFilter();
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-diagram-kind'] });
   viewport.addEventListener('pointerdown', () => closeComposer());
   new MutationObserver(() => {
     if (document.getElementById('workspace')?.dataset.mode !== 'design') closeComposer();
@@ -456,8 +449,40 @@ function build(): HTMLElement {
 }
 
 /** Open the unified composer popup (no-op outside Design mode or if already open). */
+function fillCatalog(): void {
+  if (!listEl) return;
+  const kind = openKind();
+  if (builtKind === kind && standardButtons.length > 0) return;
+  builtKind = kind;
+  standardButtons = [];
+  listEl.replaceChildren();
+  for (const group of catalogGroups()) {
+    const section = document.createElement('section');
+    section.className = 'composer-group';
+    section.setAttribute('role', 'group');
+    section.setAttribute('aria-label', group.label);
+    const heading = document.createElement('div');
+    heading.className = 'composer-group-label';
+    heading.setAttribute('aria-hidden', 'true');
+    heading.textContent = group.label;
+    section.appendChild(heading);
+    const grid = document.createElement('div');
+    grid.className = 'composer-grid';
+    grid.setAttribute('role', 'presentation');
+    for (const item of group.items) {
+      const btn = makeItem(item);
+      standardButtons.push(btn);
+      grid.appendChild(btn);
+    }
+    section.appendChild(grid);
+    listEl.appendChild(section);
+  }
+  listEl.appendChild(buildFallbackGroup());
+}
+
 export function openComposer(opener_?: HTMLElement | null, _scope: ComposerScope = 'all'): void {
   composer ??= build();
+  fillCatalog();
   if (isOpen()) return;
   opener = opener_ ?? (document.activeElement as HTMLElement | null);
   disarm();

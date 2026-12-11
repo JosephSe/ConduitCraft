@@ -1,3 +1,4 @@
+import { flowchartNodeSize } from './diagramKind';
 import { nodeShapeFrame, storeDrawsCylinder } from './nodeStyle';
 import { notesCardHeight, notesCardWidth } from './notesSize';
 import { computePortOffsets, type PortSpreadEnd } from './portSpread';
@@ -10,10 +11,16 @@ import type {
   NodeKind,
   PortSide,
   RoutedDiagramEdge,
+  DiagramKind,
+  NodeShape,
   SimulationScenario,
 } from '../types';
 
-export function getNodeDimensions(kind: NodeKind): { width: number; height: number } {
+export function getNodeDimensions(
+  kind: NodeKind,
+  options?: { diagramKind?: DiagramKind; shape?: NodeShape },
+): { width: number; height: number } {
+  if (options?.diagramKind === 'flowchart') return flowchartNodeSize(options.shape);
   switch (kind) {
     case 'actor':
       return { width: 148, height: 142 };
@@ -41,6 +48,18 @@ export function getNodeDimensions(kind: NodeKind): { width: number; height: numb
 
 const LEGACY_STORE_WIDTH = 248;
 const LEGACY_STORE_HEIGHT = 172;
+
+/** The box a node is laid out in. Flowchart diamonds stay the wide rhombus; architecture diamonds grow for the label. */
+export function placedNodeSize(node: DiagramNode, diagramKind?: DiagramKind): { width: number; height: number } {
+  if (diagramKind === 'flowchart') return flowchartNodeSize(node.shape);
+  return nodeShapeFrame(getNodeDimensions(node.kind), node.shape);
+}
+
+/** Drop the flowchart flag, grow each plate back to architecture size, and lay the page out so the larger plates do not overlap. */
+export function restoreArchitecturePlates(doc: DiagramDocument): void {
+  delete doc.diagramKind;
+  autoLayoutDocument(doc);
+}
 
 /** Shrink a drum that is still the old card size. A custom size stays put, and the box stays centered. */
 export function tightenLegacyStoreCylinder(node: DiagramNode): void {
@@ -1243,7 +1262,7 @@ export function autoLayoutDocument(doc: DiagramDocument, options?: AutoLayoutOpt
 
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   for (const n of nodes) {
-    const frame = nodeShapeFrame(getNodeDimensions(n.kind), n.shape);
+    const frame = placedNodeSize(n, doc.diagramKind);
     n.width = frame.width;
     n.height = frame.height;
   }

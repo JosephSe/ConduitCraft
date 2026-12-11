@@ -56,14 +56,14 @@ function choicesFor(which: 'colour' | 'kind' | 'shape', nodes: DiagramNode[]): C
     return kindStencils().map((s) => ({
       label: s.paletteTitle,
       current: same(s.kind),
-      run: () => choose((ns) => setKind(ns, s.kind as NodeKind)),
+      run: () => choose((ns) => setKind(ns, s.kind as NodeKind, app.doc.diagramKind)),
     }));
   }
   const same = all((n) => n.shape ?? 'card');
   return NODE_SHAPES.map((shape) => ({
     label: NODE_SHAPE_LABELS[shape],
     current: same(shape),
-    run: () => choose((ns) => setShape(ns, shape as NodeShape)),
+    run: () => choose((ns) => setShape(ns, shape as NodeShape, app.doc.diagramKind)),
   }));
 }
 

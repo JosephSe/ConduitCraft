@@ -12,6 +12,7 @@ import { notify } from './toast';
 
 export type PageAction =
   | 'add'
+  | 'add-flowchart'
   | 'duplicate'
   | 'delete'
   | 'rename'
@@ -64,6 +65,10 @@ export function runPageAction(action: PageAction, index: number = app.pageIndex)
     case 'add':
       if (!editPages((whole) => addPage(whole))) notify('That is the most pages one file can hold.');
       break;
+    case 'add-flowchart':
+      if (!editPages((whole) => addPage(whole, undefined, 'flowchart'))) notify('That is the most pages one file can hold.');
+      else announce('Added a flowchart page');
+      break;
     case 'duplicate':
       if (!editPages((whole) => duplicatePage(whole, index))) notify('That is the most pages one file can hold.');
       break;
@@ -105,6 +110,51 @@ function closeMenu(restoreFocus = true): void {
 
 function onOutside(e: Event): void {
   if (menuEl && !menuEl.contains(e.target as Node)) closeMenu(false);
+}
+
+/** The + button and the Add page command: architecture or flowchart. */
+export function openAddPageMenu(x: number, y: number, focusReturn?: HTMLElement): void {
+  closeMenu(false);
+  const items: Array<[string, PageAction]> = [
+    ['New architecture page', 'add'],
+    ['New flowchart page', 'add-flowchart'],
+  ];
+  const menu = document.createElement('div');
+  menu.className = 'context-menu';
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', 'Add page');
+  returnFocus = focusReturn ?? document.getElementById('page-add');
+  for (const [label, action] of items) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'context-menu-item';
+    item.setAttribute('role', 'menuitem');
+    item.tabIndex = -1;
+    item.textContent = label;
+    item.addEventListener('click', () => {
+      closeMenu();
+      runPageAction(action);
+    });
+    menu.appendChild(item);
+  }
+  menu.addEventListener('keydown', (e) => {
+    const els = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+    const i = els.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'ArrowDown') els[(i + 1) % els.length].focus();
+    else if (e.key === 'ArrowUp') els[(i - 1 + els.length) % els.length].focus();
+    else if (e.key === 'Escape') closeMenu();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  document.body.appendChild(menu);
+  const w = menu.offsetWidth;
+  const h = menu.offsetHeight;
+  menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - w - 4))}px`;
+  menu.style.top = `${Math.max(4, Math.min(y - h, window.innerHeight - h - 4))}px`;
+  menuEl = menu;
+  document.addEventListener('pointerdown', onOutside, true);
+  menu.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
 }
 
 export function openPageMenu(index: number, x: number, y: number, focusReturn?: HTMLElement): void {

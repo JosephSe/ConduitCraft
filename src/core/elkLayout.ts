@@ -13,8 +13,7 @@
  */
 import ELK from 'elkjs/lib/elk.bundled.js';
 import type { ElkNode, ElkExtendedEdge, ElkPort } from 'elkjs/lib/elk-api';
-import { getNodeDimensions, expandStageToFit, type LayoutDirection, type LayoutSpacing } from './layout';
-import { nodeShapeFrame } from './nodeStyle';
+import { expandStageToFit, placedNodeSize, type LayoutDirection, type LayoutSpacing } from './layout';
 import type { DiagramDocument, PortSide } from '../types';
 
 export interface ElkLayoutOptions {
@@ -60,7 +59,7 @@ export async function planElkLayout(doc: DiagramDocument, options: ElkLayoutOpti
   // The size each component will have once arranged, the same as the built-in layout uses.
   const sizes = new Map(
     movable.map((n) => {
-      const frame = nodeShapeFrame(getNodeDimensions(n.kind), n.shape);
+      const frame = placedNodeSize(n, doc.diagramKind);
       return [n.id, { width: frame.width, height: frame.height }] as const;
     }),
   );

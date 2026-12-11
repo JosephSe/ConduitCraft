@@ -1642,5 +1642,43 @@
   .hud-zoom-card .btn {
     white-space: nowrap;
   }
+
+  [data-diagram-kind="flowchart"] .arch-node .node-select-hit {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    padding: 0.15rem 0.7rem;
+  }
+  [data-diagram-kind="flowchart"] .arch-node :is(.node-icon, .node-eyebrow, .node-footer, .micro-chip, .node-top, .node-light, .actor-figure) { display: none; }
+  [data-diagram-kind="flowchart"] .node-sub:empty { display: none; }
+  [data-diagram-kind="flowchart"] .arch-node .node-title {
+    font-family: var(--cc-font-map);
+    font-size: calc(17px * var(--k, 1));
+    font-weight: 600;
+    line-height: 1.15;
+    text-align: center;
+  }
+  [data-diagram-kind="flowchart"] .arch-node[data-shape="pill"] .node-select-hit { padding-block: 0; }
+  [data-diagram-kind="flowchart"] .arch-node[data-shape="card"] .node-select-hit::after {
+    content: "";
+    position: absolute;
+    inset: 4px;
+    border: 1px solid var(--cc-hair-2);
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  [data-diagram-kind="flowchart"] .arch-node[data-flow-mark]::before {
+    content: "?";
+    position: absolute;
+    top: 0.28rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2;
+    font: 600 11px/1 var(--cc-font-map);
+    color: var(--cc-ink-3);
+    pointer-events: none;
+  }
 }
 

@@ -67,8 +67,8 @@ export function mountBulkFields(host: HTMLElement, nodeIds: string[], edgeIds: s
 
   if (nodeIds.length > 0) {
     host.append(
-      chooser('Kind', kindStencils().map((s) => [s.kind, s.paletteTitle]), (v) => setKind(nodes(), v as NodeKind)),
-      chooser('Shape', NODE_SHAPES.map((s) => [s, NODE_SHAPE_LABELS[s]]), (v) => setShape(nodes(), v as NodeShape)),
+      chooser('Kind', kindStencils().map((s) => [s.kind, s.paletteTitle]), (v) => setKind(nodes(), v as NodeKind, app.doc.diagramKind)),
+      chooser('Shape', NODE_SHAPES.map((s) => [s, NODE_SHAPE_LABELS[s]]), (v) => setShape(nodes(), v as NodeShape, app.doc.diagramKind)),
       chooser('Status', STATUSES, (v) => setStatus(nodes(), (v || undefined) as ComponentStatus | undefined)),
     );
     // Queue settings (K1) are offered only when every selected component is a queue.

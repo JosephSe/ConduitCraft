@@ -92,6 +92,12 @@ export const DESCRIPTIONS: Record<string, string> = {
   frame: 'A box that holds components, to group them.',
   notes: 'A note card for rules and decisions.',
   text: 'A free label on the sheet.',
+  'flow-terminal': 'Where the flow starts or ends.',
+  'flow-step': 'One action, then the flow moves on.',
+  'flow-decision': 'A question the flow answers yes or no.',
+  'flow-io': 'Data coming in, or a result going out.',
+  'flow-wait': 'The flow pauses for a time or an outside event.',
+  'flow-subflow': 'Another flowchart, opened from this step.',
 };
 
 /** The loop a stencil runs, or undefined for structure items, which show a still picture. */

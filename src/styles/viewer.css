@@ -340,3 +340,10 @@ body:has(.export-page-strip) .canvas-hud { inset-block-end: 3.5rem; }
 body[data-presenting] .title-block { display: flex; }
 .title-block > span { padding-inline: 12px; border-inline-start: 1px solid var(--cc-hair-2, #d0d1d2); white-space: nowrap; }
 .title-block > span:first-child { flex: 1; border-inline-start: 0; color: var(--cc-ink, #15181c); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+
+html[data-diagram-kind="flowchart"] .arch-node { justify-content: center; align-items: center; text-align: center; padding: 0.15rem 0.7rem; }
+html[data-diagram-kind="flowchart"] .arch-node :is(.node-icon, .node-eyebrow, .node-footer, .micro-chip, .node-top, .actor-figure) { display: none; }
+html[data-diagram-kind="flowchart"] .node-sub:empty { display: none; }
+html[data-diagram-kind="flowchart"] .arch-node .node-title { font-family: var(--cc-font-map); font-size: calc(17px * var(--k, 1)); font-weight: 600; line-height: 1.15; text-align: center; }
+html[data-diagram-kind="flowchart"] .arch-node[data-shape="card"]::after { content: ""; position: absolute; inset: 4px; border: 1px solid var(--cc-hair-2); border-radius: inherit; pointer-events: none; }
+html[data-diagram-kind="flowchart"] .arch-node[data-flow-mark]::before { content: "?"; position: absolute; top: 0.2rem; left: 50%; transform: translateX(-50%); font: 600 11px/1 var(--cc-font-map); color: var(--cc-ink-3); pointer-events: none; }

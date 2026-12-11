@@ -2,6 +2,9 @@ export type NodeKind = 'actor' | 'core' | 'service' | 'bus' | 'gate' | 'store' |
 
 export type NodeShape = 'card' | 'rounded' | 'pill' | 'circle' | 'diamond' | 'hexagon' | 'asymmetric' | 'trapezoid' | 'bucket';
 
+/** Absent means an architecture map. A page or a child level does not inherit it from its parent. */
+export type DiagramKind = 'architecture' | 'flowchart';
+
 export type StreamTone = 'blue' | 'emerald' | 'rose' | 'violet' | 'amber' | 'cyan' | 'fuchsia';
 
 export type PortSide = 'auto' | 'top' | 'right' | 'bottom' | 'left';
@@ -287,6 +290,8 @@ export interface LevelContent {
   notesCards: DiagramNotesCard[];
   /** Frames on this level (F-09). Absent means none. */
   frames?: DiagramFrame[];
+  /** Absent means an architecture map, even when the parent page is a flowchart. */
+  diagramKind?: DiagramKind;
 }
 
 /** Failure handling for one component. Only `replicas` and `fallbackId` change what a chaos run reaches. */
@@ -443,6 +448,8 @@ export interface DiagramDocument {
   style?: DiagramStyle;
   /** Id of the first page, once it has moved or been told apart from the others. Absent means "page-1". */
   pageId?: string;
+  /** Absent means an architecture map. Flowchart pages share every other document field. */
+  diagramKind?: DiagramKind;
 }
 
 export type SelectionTarget =

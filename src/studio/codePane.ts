@@ -12,6 +12,7 @@ import { announce } from './a11y';
 import { notify } from './toast';
 import { app, fullDocument, onPagesChange, onSelectionChange, replaceFile, setSelection } from './state';
 import { onInsightsChange } from './insights';
+import { notifyOpenedAsFlowchart } from './flowchartNotice';
 import { renderAll } from './render';
 
 const DEBOUNCE_MS = 250;
@@ -125,7 +126,7 @@ function applyText(): void {
     setStatus('Nothing to read yet. The canvas is unchanged.', 'warn');
     return;
   }
-  const { doc, issues } = importMermaidOrBlueprint(text);
+  const { doc, issues, openedAsFlowchart } = importMermaidOrBlueprint(text);
   const errors = issues.filter((i) => i.level === 'error');
   const empty = doc.nodes.length === 0 && doc.zones.length === 0 && doc.notesCards.length === 0;
   const problems = issues.filter((i) => i.level !== 'info');
@@ -145,6 +146,7 @@ function applyText(): void {
   try {
     replaceFile(doc);
     renderAll(true);
+    if (openedAsFlowchart) notifyOpenedAsFlowchart();
   } finally {
     applying = false;
   }

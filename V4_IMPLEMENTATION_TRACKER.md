@@ -29,9 +29,10 @@
 
 ## Bundle Budget Checkpoints (`tools/checkBundleSize.mjs`)
 
-Current `main` (`86dc5ba`) limits after PRs #178–#180 lazy-loading work:
-- **Entry JS (`index-*.js`):** cap `410 kB` (V4 ceiling: `<= 560 kB`; keep as close to `<= 430 kB` as possible)
-- **Entry CSS (`index-*.css`):** cap `135 kB` (V4 checkpoint: `<= 138 kB` during `MP`, `<= 133 kB` after `DK`, `<= 130 kB` at `RL1`, final `<= 133 kB`)
+Current limits in `tools/checkBundleSize.mjs` (flowchart pages raised entry JS and the HTML export):
+- **Entry JS (`index-*.js`):** cap `416 kB` (raised from `410 kB` for the flowchart shell; V4 ceiling: `<= 560 kB`; keep as close to `<= 430 kB` as possible)
+- **Entry CSS (`index-*.css`):** cap `138 kB` (V4 checkpoint: `<= 138 kB` during `MP`, `<= 133 kB` after `DK`, `<= 130 kB` at `RL1`, final `<= 133 kB`)
+- **HTML export (`standaloneHtml-*.js`):** cap `103 kB` (raised from `101 kB` for flowchart plates in the exported page)
 - **Self-hosted Fonts (`*.woff2`):** cap `150 kB` total (~80 kB currently used; `~70 kB` headroom for Bricolage Grotesque)
 - **Composer lazy chunk (new in `CP2`):** cap `<= 36 kB`
 

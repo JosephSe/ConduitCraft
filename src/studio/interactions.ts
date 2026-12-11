@@ -132,6 +132,7 @@ import {
   createBlankDocument,
   createNodeFromStencil,
   createWireEdge,
+  findFlowchartStencil,
   findStencil,
   likelyNext,
   createTextCard,
@@ -227,6 +228,12 @@ import {
   type TemplateDefinition,
 } from './templatesCatalog';
 
+function stencilSize(id: string): { width: number; height: number } {
+  const stencil = findStencil(id) ?? findFlowchartStencil(id);
+  if (stencil?.preset?.width && stencil.preset.height) return { width: stencil.preset.width, height: stencil.preset.height };
+  return getNodeDimensions(stencil?.kind ?? 'service');
+}
+
 export function attachStencilDragAndDrop(
   btn: HTMLElement,
   stencilId: string,
@@ -261,7 +268,7 @@ export function attachStencilDragAndDrop(
     if (!btn.hasPointerCapture(e.pointerId)) return;
     if (!dragged && Math.hypot(e.clientX - startClientX, e.clientY - startClientY) > 6) {
       dragged = true;
-      const stencil = findStencil(kind);
+      const stencil = findStencil(kind) ?? findFlowchartStencil(kind);
       const host = btn.classList.contains('cut') ? btn : btn.querySelector<HTMLElement>('.cut');
       host?.classList.add('is-empty');
       ghostEl = document.createElement('div');
@@ -303,14 +310,14 @@ export function attachStencilDragAndDrop(
         e.clientY <= vpRect.bottom
       ) {
         const [wx, wy] = screenToWorld(e.clientX, e.clientY);
-        const dims = getNodeDimensions(findStencil(kind)?.kind ?? 'service');
+        const dims = stencilSize(kind);
         addNodeAt(kind, wx - dims.width / 2, wy - dims.height / 2, options.name?.());
       }
     } else if (options.onTap) {
       options.onTap(e);
     } else {
       const [cx, cy] = getViewportWorldCenter();
-      const dims = getNodeDimensions(findStencil(kind)?.kind ?? 'service');
+      const dims = stencilSize(kind);
       const cascade = (app.doc.nodes.length % 5) * 24;
       addNodeAt(kind, cx - dims.width / 2 + cascade, cy - dims.height / 2 + cascade, options.name?.());
     }
@@ -325,7 +332,7 @@ export function attachStencilDragAndDrop(
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       const [cx, cy] = getViewportWorldCenter();
-      const dims = getNodeDimensions(findStencil(kind)?.kind ?? 'service');
+      const dims = stencilSize(kind);
       addNodeAt(kind, cx - dims.width / 2, cy - dims.height / 2, options.name?.());
       options.onPlaced?.();
     }
@@ -1168,7 +1175,7 @@ export async function applyImportedText(
     notify(err, { tone: 'error' });
     return false;
   }
-  const { doc: importedDoc, warnings, issues } = parser.importMermaidOrBlueprint(rawText, importOptions);
+  const { doc: importedDoc, warnings, issues, openedAsFlowchart } = parser.importMermaidOrBlueprint(rawText, importOptions);
   const formatIssue = (idx = 0): string => {
     const issue = issues[idx];
     if (!issue) return warnings[idx] || '';
@@ -1187,8 +1194,14 @@ export async function applyImportedText(
     importedDoc.title = fallbackTitle;
   }
   const finishImport = (message: string): void => {
-    if (asNewDiagram) void openAsNewDiagram(importedDoc, message, { pickSelection: firstNodeSelection, keepFile: true });
-    else notify(message, { action: { label: 'Undo', onClick: () => performUndo() } });
+    if (asNewDiagram) {
+      void openAsNewDiagram(importedDoc, message, { pickSelection: firstNodeSelection, keepFile: true }).then((opened) => {
+        if (opened && openedAsFlowchart) void import('./flowchartNotice').then((m) => m.notifyOpenedAsFlowchart());
+      });
+      return;
+    }
+    notify(message, { action: { label: 'Undo', onClick: () => performUndo() } });
+    if (openedAsFlowchart) void import('./flowchartNotice').then((m) => m.notifyOpenedAsFlowchart());
   };
   if (!asNewDiagram) {
     pushHistory();
