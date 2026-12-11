@@ -3,7 +3,8 @@
  * these, so a change means the same thing from either. Each returns whether anything changed, which is what
  * `mutateWithHistory` needs to decide whether to record an undo step.
  */
-import type { ComponentStatus, DiagramEdge, DiagramNode, NodeKind, NodeShape, QueueOrdering, StreamTone, WireSync } from '../types';
+import type { ComponentStatus, DiagramEdge, DiagramKind, DiagramNode, NodeKind, NodeShape, QueueOrdering, StreamTone, WireSync } from '../types';
+import { flowchartNodeSize } from './diagramKind';
 import { normalizeQueue } from './queues';
 import { getNodeDimensions } from './layout';
 import { nodeShapeFrame } from './nodeStyle';
@@ -19,32 +20,32 @@ export function setAccent(nodes: DiagramNode[], tone: StreamTone): boolean {
 }
 
 /** The size a component has for its kind and shape; a component keeps its centre when it changes size. */
-function resize(node: DiagramNode): void {
-  const frame = nodeShapeFrame(getNodeDimensions(node.kind), node.shape);
+function resize(node: DiagramNode, diagramKind?: DiagramKind): void {
+  const frame = diagramKind === 'flowchart' ? flowchartNodeSize(node.shape) : nodeShapeFrame(getNodeDimensions(node.kind), node.shape);
   node.x = Math.round(node.x + (node.width - frame.width) / 2);
   node.y = Math.round(node.y + (node.height - frame.height) / 2);
   node.width = frame.width;
   node.height = frame.height;
 }
 
-export function setKind(nodes: DiagramNode[], kind: NodeKind): boolean {
+export function setKind(nodes: DiagramNode[], kind: NodeKind, diagramKind?: DiagramKind): boolean {
   let changed = false;
   for (const n of nodes) {
     if (n.kind === kind) continue;
     n.kind = kind;
-    resize(n);
+    resize(n, diagramKind);
     changed = true;
   }
   return changed;
 }
 
-export function setShape(nodes: DiagramNode[], shape: NodeShape): boolean {
+export function setShape(nodes: DiagramNode[], shape: NodeShape, diagramKind?: DiagramKind): boolean {
   let changed = false;
   for (const n of nodes) {
     if ((n.shape ?? 'card') === shape) continue;
-    if (shape === 'card') delete n.shape;
-    else n.shape = shape;
-    resize(n);
+    if (diagramKind === 'flowchart' || shape !== 'card') n.shape = shape;
+    else delete n.shape;
+    resize(n, diagramKind);
     changed = true;
   }
   return changed;

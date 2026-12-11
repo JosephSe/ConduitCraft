@@ -9,6 +9,7 @@ import type {
   NodeShape,
   StreamTone,
 } from '../types';
+import { flowchartNodeSize } from '../core/diagramKind';
 import { getNodeDimensions } from '../core/layout';
 
 /*
@@ -267,6 +268,48 @@ export const STENCIL_CATALOG: StencilDefinition[] = [
   },
 ];
 
+function flowStencil(
+  partial: Pick<StencilDefinition, 'id' | 'paletteTitle' | 'paletteSub' | 'defaultTitle' | 'shape' | 'accent'>,
+): StencilDefinition {
+  const size = flowchartNodeSize(partial.shape);
+  return {
+    kind: 'service',
+    icon: 'code',
+    defaultSubtitle: '',
+    eyebrow: '',
+    footerLeft: '',
+    chip: '',
+    interfaceLabel: '',
+    ...partial,
+    preset: {
+      width: size.width,
+      height: size.height,
+      shape: partial.shape,
+      subtitle: '',
+      eyebrow: '',
+      footerLeft: '',
+      chip: '',
+      interfaceLabel: '',
+      summary: '',
+      metrics: [],
+    },
+  };
+}
+
+/** Dock and composer primitives. Kept out of `STENCIL_CATALOG` so an architecture page never offers them. */
+export const FLOWCHART_STENCILS: StencilDefinition[] = [
+  flowStencil({ id: 'flow-terminal', paletteTitle: 'Start / End', paletteSub: 'Pill', defaultTitle: 'Start', shape: 'pill', accent: 'emerald' }),
+  flowStencil({ id: 'flow-step', paletteTitle: 'Step', paletteSub: 'Rounded', defaultTitle: 'Step', shape: 'rounded', accent: 'blue' }),
+  flowStencil({ id: 'flow-decision', paletteTitle: 'Decision', paletteSub: 'Diamond', defaultTitle: 'Decision?', shape: 'diamond', accent: 'blue' }),
+  flowStencil({ id: 'flow-io', paletteTitle: 'Input / Output', paletteSub: 'Trapezoid', defaultTitle: 'Input', shape: 'trapezoid', accent: 'blue' }),
+  flowStencil({ id: 'flow-wait', paletteTitle: 'Wait / Event', paletteSub: 'Hexagon', defaultTitle: 'Wait', shape: 'hexagon', accent: 'blue' }),
+  flowStencil({ id: 'flow-subflow', paletteTitle: 'Subflow', paletteSub: 'Card', defaultTitle: 'Subflow', shape: 'card', accent: 'blue' }),
+];
+
+export function findFlowchartStencil(id: string): StencilDefinition | undefined {
+  return FLOWCHART_STENCILS.find((s) => s.id === id);
+}
+
 export const STREAM_TONE_OPTIONS: Array<{
   id: StreamTone;
   label: string;
@@ -348,7 +391,7 @@ export function createNodeFromStencil(
   y: number,
   existingCount: number,
 ): DiagramNode {
-  const stencil = findStencil(kindOrStencilId) || STENCIL_CATALOG[1];
+  const stencil = findStencil(kindOrStencilId) ?? findFlowchartStencil(kindOrStencilId) ?? STENCIL_CATALOG[1];
   const kind = stencil.kind;
   const dims = getNodeDimensions(kind);
   const indexSuffix = existingCount + 1;

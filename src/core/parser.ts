@@ -35,6 +35,8 @@ import { adoptByGeometry, createFrame, frameAround } from './frameOps';
 import { MAX_PAGES, normalizePages } from './pages';
 import { nodeKeys } from './codeLines';
 import { isKnownNodeShape, normalizeNodeShape, sanitizeIconImage } from './nodeStyle';
+import { flowchartNodeSize } from './diagramKind';
+import { detectedFlowchartPlate, mermaidLooksLikeFlowchart } from './flowchartDetect';
 import { autoLayoutDocument, expandStageToFit, getNodeDimensions } from './layout';
 
 interface RawNodeMeta {
@@ -123,6 +125,7 @@ interface RawBlueprintMeta {
   pageTitle?: unknown;
   pageId?: unknown;
   style?: unknown;
+  diagramKind?: unknown;
   zones?: Array<{
     id?: string;
     number?: string | number;
@@ -991,7 +994,14 @@ function importChildLevel(raw: unknown, ownerId: string, issues: ImportIssue[]):
   const sub = importSubBlueprint(raw, `"${ownerId}"`, issues);
   if (!sub) return null;
   const { nodes, edges, zones, notesCards, frames } = sub;
-  return { nodes, edges, zones, notesCards, ...(frames?.length ? { frames } : {}) };
+  return {
+    nodes,
+    edges,
+    zones,
+    notesCards,
+    ...(frames?.length ? { frames } : {}),
+    ...(sub.diagramKind === 'flowchart' ? { diagramKind: 'flowchart' as const } : {}),
+  };
 }
 
 /** The `pages:` list: one smaller blueprint per page after the first (D10). */
@@ -1009,6 +1019,7 @@ function importPages(raw: unknown[], doc: DiagramDocument, issues: ImportIssue[]
       zones: sub.zones,
       notesCards: sub.notesCards,
       ...(sub.frames?.length ? { frames: sub.frames } : {}),
+      ...(sub.diagramKind === 'flowchart' ? { diagramKind: 'flowchart' as const } : {}),
       stageWidth: sub.stageWidth,
       stageHeight: sub.stageHeight,
     });
@@ -1228,6 +1239,8 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
   doc: DiagramDocument;
   warnings: string[];
   issues: ImportIssue[];
+  /** True only when detection chose a flowchart. Explicit YAML, either way, leaves this false. */
+  openedAsFlowchart: boolean;
 } {
   const extracted = extractSections(rawInput);
   const { meta, mermaidSource } = extracted;
@@ -1239,6 +1252,11 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
       : null;
 
   const doc = createBlankDocument();
+  const declaredDiagramKind =
+    meta.diagramKind === 'flowchart' ? 'flowchart' : meta.diagramKind === 'architecture' ? 'architecture' : undefined;
+  const detectedFlowchart = declaredDiagramKind === undefined && mermaidLooksLikeFlowchart(mermaidSource);
+  const asFlowchart = declaredDiagramKind === 'flowchart' || detectedFlowchart;
+  if (asFlowchart) doc.diagramKind = 'flowchart';
   doc.direction =
     meta.direction?.toUpperCase() === 'TD' || meta.direction?.toUpperCase() === 'TB'
       ? 'TD'
@@ -1317,7 +1335,6 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
 
     const kind = normalizeNodeKind(metaNode.kind || metaNode.tier, mNode?.kind || 'service');
     const stencil = STENCIL_CATALOG.find((s) => s.kind === kind) || STENCIL_CATALOG[2];
-    const dims = getNodeDimensions(kind);
 
     const accent = normalizeTone(metaNode.accent || metaNode.tone, mNode?.tone || stencil.accent);
     const icon = normalizeIconName(metaNode.icon, stencil.icon);
@@ -1384,13 +1401,17 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
     }
 
     const child = importChildLevel((metaNode as Record<string, unknown>).children, id, issues);
+    const plate = detectedFlowchart
+      ? detectedFlowchartPlate({ kind, shape, title, accent })
+      : { kind, shape, accent };
+    const dims = asFlowchart ? flowchartNodeSize(plate.shape) : getNodeDimensions(plate.kind);
 
     nodes.push({
       id,
-      kind,
-      accent,
+      kind: plate.kind,
+      accent: plate.accent,
       icon,
-      ...(shape === 'card' ? {} : { shape }),
+      ...(asFlowchart || plate.shape !== 'card' ? { shape: plate.shape } : {}),
       ...(child ? { child } : {}),
       ...(iconImage ? { iconImage } : {}),
       ...(metaNode.status ? { status: metaNode.status as ComponentStatus } : {}),
@@ -1728,7 +1749,23 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
   const warnings = issues
     .filter((i) => i.level !== 'info')
     .map((i) => (i.line ? `Line ${i.line}: ${i.message}` : i.message));
-  return { doc, warnings, issues };
+  return { doc, warnings, issues, openedAsFlowchart: detectedFlowchart && doc.nodes.length > 0 };
+}
+
+/** A nested level or later page, with `diagramKind` taken only from that level. */
+function asLevelDocument(shell: DiagramDocument, content: LevelContent): DiagramDocument {
+  const view: DiagramDocument = {
+    ...shell,
+    pages: undefined,
+    frames: undefined,
+    ...content,
+    simulations: [],
+    legend: undefined,
+    insights: undefined,
+  };
+  if (content.diagramKind === 'flowchart') view.diagramKind = 'flowchart';
+  else delete view.diagramKind;
+  return view;
 }
 
 function waypointField(raw: unknown): { waypoint?: [number, number] } {
@@ -1948,13 +1985,7 @@ function buildFrontmatter(doc: DiagramDocument, shell: boolean, depth = 0): Reco
       ...(n.limiter ? { limiter: n.limiter } : {}),
       ...(n.schedule ? { schedule: n.schedule } : {}),
       ...(n.child && depth < MAX_CHILD_DEPTH
-        ? {
-            children: buildFrontmatter(
-              { ...doc, frames: undefined, ...n.child, simulations: [], legend: undefined, insights: undefined },
-              false,
-              depth + 1,
-            ),
-          }
+        ? { children: buildFrontmatter(asLevelDocument(doc, n.child), false, depth + 1) }
         : {}),
       title: n.title,
       subtitle: n.subtitle,
@@ -1981,6 +2012,7 @@ function buildFrontmatter(doc: DiagramDocument, shell: boolean, depth = 0): Reco
         overviewSummary: doc.overviewSummary,
       }
     : { direction: doc.direction };
+  if (doc.diagramKind === 'flowchart') frontmatterObj.diagramKind = 'flowchart';
 
   const brand = normalizeBrand(doc.brand);
   if (shell && !brandIsDefault(brand)) {
@@ -2096,11 +2128,7 @@ function buildFrontmatter(doc: DiagramDocument, shell: boolean, depth = 0): Reco
         title: page.title,
         ...(page.stageWidth ? { stageWidth: page.stageWidth } : {}),
         ...(page.stageHeight ? { stageHeight: page.stageHeight } : {}),
-        ...buildFrontmatter(
-          { ...doc, pages: undefined, frames: undefined, ...page, simulations: [], legend: undefined, insights: undefined },
-          false,
-          depth + 1,
-        ),
+        ...buildFrontmatter(asLevelDocument(doc, page), false, depth + 1),
       }));
     }
   }

@@ -79,7 +79,11 @@ export function initPageTabs(): void {
     }
     goToPage(indexOf(tab));
   });
-  addBtn.addEventListener('click', () => void pageMenuModule().then((m) => m.runPageAction('add')));
+  addBtn.setAttribute('aria-haspopup', 'menu');
+  addBtn.addEventListener('click', () => {
+    const rect = addBtn.getBoundingClientRect();
+    void pageMenuModule().then((m) => m.openAddPageMenu(rect.left, rect.bottom, addBtn));
+  });
 
   tabs.addEventListener('keydown', (e) => {
     const tab = tabOf(e.target);

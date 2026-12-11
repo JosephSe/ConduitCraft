@@ -5,7 +5,7 @@
  * From the keyboard, Enter places it at the centre of the view, as the old palette did.
  */
 import { getNodeDimensions } from '../core/layout';
-import { findStencil } from '../templates/presets';
+import { FLOWCHART_STENCILS, findFlowchartStencil, findStencil, type StencilDefinition } from '../templates/presets';
 import { TONE_CSS } from '../shared/tones';
 import { cutoutDrawing, renderCutoutMarkup } from '../ui/cutout';
 import { FAVOURITE_COUNT, normaliseFavourites } from './dockFavourites';
@@ -24,8 +24,21 @@ export function getFavourites(): string[] {
   }
 }
 
+function showingFlowchart(): boolean {
+  return document.documentElement.dataset.diagramKind === 'flowchart';
+}
+
+function stencilById(id: string): StencilDefinition | undefined {
+  return findStencil(id) ?? findFlowchartStencil(id);
+}
+
+function favouriteIds(): string[] {
+  return showingFlowchart() ? FLOWCHART_STENCILS.map((s) => s.id) : getFavourites();
+}
+
 /** Replace one slot (S4's tray drops a cut-out onto the dock through this). */
 export function setFavourite(index: number, id: string): void {
+  if (showingFlowchart()) return;
   const list = getFavourites();
   if (index < 0 || index >= FAVOURITE_COUNT || !findStencil(id)) return;
   list[index] = id;
@@ -69,7 +82,7 @@ function moveGhost(x: number, y: number): void {
 }
 
 export function arm(id: string, x?: number, y?: number, name?: string): void {
-  const stencil = findStencil(id);
+  const stencil = stencilById(id);
   if (!stencil) return;
   ghost?.remove();
   armedId = id;
@@ -90,7 +103,11 @@ export function arm(id: string, x?: number, y?: number, name?: string): void {
 
 function placeArmed(clientX: number, clientY: number): void {
   if (!armedId) return;
-  const dims = getNodeDimensions(findStencil(armedId)?.kind ?? 'service');
+  const stencil = stencilById(armedId);
+  const dims =
+    stencil?.preset?.width && stencil.preset.height
+      ? { width: stencil.preset.width, height: stencil.preset.height }
+      : getNodeDimensions(stencil?.kind ?? 'service');
   const [wx, wy] = screenToWorld(clientX, clientY);
   addNodeAt(armedId, wx - dims.width / 2, wy - dims.height / 2, armedName);
 }
@@ -99,8 +116,8 @@ function renderFavourites(): void {
   const host = document.getElementById('dock-favs');
   if (!host) return;
   host.replaceChildren();
-  for (const id of getFavourites()) {
-    const stencil = findStencil(id);
+  for (const id of favouriteIds()) {
+    const stencil = stencilById(id);
     if (!stencil) continue;
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -188,6 +205,10 @@ export function initDock(): void {
   new MutationObserver(() => {
     if (armedId && (app.pointerTool !== 'select' || app.workspaceMode !== 'design')) disarm();
   }).observe(document.getElementById('workspace')!, { attributes: true, attributeFilter: ['data-tool', 'data-mode'] });
+  new MutationObserver(() => {
+    disarm();
+    renderFavourites();
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-diagram-kind'] });
 
   // "Add or find anything" opens the unified composer (§7). Lazy-loaded on first use.
   document.getElementById('btn-all-components')?.addEventListener('click', (e) => {

@@ -109,6 +109,7 @@ test('Mermaid typed into the pane is converted once to the Blueprint file', asyn
 test('typing on the second page leaves you on the second page', async ({ page }) => {
   await openSmall(page);
   await page.locator('#page-add').click();
+  await page.getByRole('menuitem', { name: 'New architecture page' }).click();
   await expect(page.locator('#page-tabs [role="tab"]')).toHaveCount(2);
   await expect(area(page)).toHaveValue(/pages:/);
   const text = await area(page).inputValue();

@@ -69,6 +69,8 @@ export function viewOfPage(whole: DiagramDocument, index: number): DiagramDocume
   else delete view.frames;
   if (page.stageWidth) view.stageWidth = page.stageWidth;
   if (page.stageHeight) view.stageHeight = page.stageHeight;
+  if (page.diagramKind === 'flowchart') view.diagramKind = 'flowchart';
+  else delete view.diagramKind;
   return view;
 }
 
@@ -81,6 +83,8 @@ export function writePageBack(whole: DiagramDocument, index: number, view: Diagr
     if (pages) whole.pages = pages;
     if (pageTitle) whole.pageTitle = pageTitle;
     if (pageId) whole.pageId = pageId;
+    if (view.diagramKind === 'flowchart') whole.diagramKind = 'flowchart';
+    else delete whole.diagramKind;
     return;
   }
   const page = (whole.pages ?? [])[index - 1];
@@ -93,7 +97,9 @@ export function writePageBack(whole: DiagramDocument, index: number, view: Diagr
   else delete page.frames;
   page.stageWidth = view.stageWidth;
   page.stageHeight = view.stageHeight;
-  const skip = new Set<string>([...CONTENT_FIELDS, ...PAGE_STRUCTURE_FIELDS, 'stageWidth', 'stageHeight']);
+  if (view.diagramKind === 'flowchart') page.diagramKind = 'flowchart';
+  else delete page.diagramKind;
+  const skip = new Set<string>([...CONTENT_FIELDS, ...PAGE_STRUCTURE_FIELDS, 'stageWidth', 'stageHeight', 'diagramKind']);
   for (const [key, value] of Object.entries(view)) if (!skip.has(key)) (whole as unknown as Record<string, unknown>)[key] = value;
 }
 

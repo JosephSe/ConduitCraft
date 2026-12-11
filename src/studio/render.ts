@@ -109,7 +109,29 @@ function paintFrames(): void {
   void import('./frameStage').then((m) => m.renderFrames());
 }
 
+function paintDiagramKind(): void {
+  const kind = app.doc.diagramKind === 'flowchart' ? 'flowchart' : 'architecture';
+  document.documentElement.dataset.diagramKind = kind;
+  const workspaceEl = document.getElementById('workspace');
+  if (workspaceEl) workspaceEl.dataset.diagramKind = kind;
+  const mark = document.getElementById('doc-kind-mark');
+  if (mark) mark.hidden = kind !== 'flowchart';
+  if (kind !== 'flowchart' || (app.lens !== 'traffic' && app.lens !== 'review')) return;
+  const design = document.querySelector<HTMLInputElement>('input[name="workspace-mode"][value="design"]');
+  if (!design || design.checked) {
+    app.lens = 'design';
+    if (workspaceEl) {
+      workspaceEl.dataset.mode = 'design';
+      workspaceEl.dataset.lens = 'design';
+    }
+    return;
+  }
+  design.checked = true;
+  design.dispatchEvent(new Event('change'));
+}
+
 export function renderAll(rebuildInspector = true): void {
+  paintDiagramKind();
   const workspaceEl = document.getElementById('workspace');
   const style = (app.levelRoot ?? app.doc).style;
   if (workspaceEl) {

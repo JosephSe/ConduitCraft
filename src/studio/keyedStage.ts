@@ -1765,8 +1765,10 @@ function paintNode(wrapper: HTMLElement, node: DiagramNode): void {
   }
   else if (queueDrawsPipe(node.kind, node.shape)) wrapper.dataset.shape = 'pipe';
   else if (balancerDrawsTrapezoid(node.kind, node.shape)) wrapper.dataset.shape = 'trapezoid';
-  else if (node.shape && node.shape !== 'card') wrapper.dataset.shape = node.shape;
+  else if (node.shape && (node.shape !== 'card' || app.doc.diagramKind === 'flowchart')) wrapper.dataset.shape = node.shape;
   else delete wrapper.dataset.shape;
+  if (app.doc.diagramKind === 'flowchart' && node.shape === 'diamond' && !node.title.trim().endsWith('?')) wrapper.dataset.flowMark = '?';
+  else delete wrapper.dataset.flowMark;
   wrapper.style.setProperty('--nx', String(node.x));
   wrapper.style.setProperty('--ny', String(node.y));
   wrapper.style.setProperty('--nw', String(node.width));

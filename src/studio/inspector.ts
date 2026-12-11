@@ -57,6 +57,7 @@ import {
 import type {
   CalloutTone,
   ComponentStatus,
+  DiagramEdge,
   DiagramNode,
   DiagramNotesCard,
   EdgeFlowMode,
@@ -100,6 +101,7 @@ import {
 } from '../core/layout';
 import { normalizeBrandAccent } from '../core/brand';
 import { normalizeBudgetMs } from '../core/insights';
+import { FLOWCHART_SHAPE_LABELS, FLOWCHART_SHAPES, flowchartNodeSize } from '../core/diagramKind';
 import { NODE_SHAPE_LABELS, NODE_SHAPES, nodeShapeFrame, sanitizeIconImage } from '../core/nodeStyle';
 import { TONE_CSS, TONE_META } from '../shared/tones';
 import { findStencil } from '../templates/presets';
@@ -1155,6 +1157,97 @@ function makeInspectorTabs(tabs: Array<{ id: string; label: string; help: string
 /** Which selection the card showed last, so a re-render of the same one keeps focus and scroll (6.4). */
 let lastRenderedSelection = '';
 
+function paintFlowchartNode(form: HTMLElement, node: DiagramNode): void {
+  propPanelHeading.textContent = 'Flowchart';
+  propSelectionActions.hidden = false;
+  btnPropDuplicate.hidden = false;
+  const nameInput = headerName(
+    'prop-node-title',
+    'Label',
+    makeTextInput(node.title, (v) => {
+      node.title = v;
+      renderAll(false);
+    }),
+  );
+  const shapeSelect = document.createElement('select');
+  shapeSelect.className = 'field';
+  for (const shape of FLOWCHART_SHAPES) {
+    const opt = document.createElement('option');
+    opt.value = shape;
+    opt.textContent = FLOWCHART_SHAPE_LABELS[shape];
+    opt.selected = (node.shape ?? 'rounded') === shape;
+    shapeSelect.appendChild(opt);
+  }
+  shapeSelect.addEventListener('change', () => {
+    pushHistory();
+    const next = shapeSelect.value as NodeShape;
+    node.shape = next;
+    const size = flowchartNodeSize(next);
+    node.width = size.width;
+    node.height = size.height;
+    renderAll(true);
+  });
+  const primitive = (node.shape && node.shape in FLOWCHART_SHAPE_LABELS
+    ? FLOWCHART_SHAPE_LABELS[node.shape as keyof typeof FLOWCHART_SHAPE_LABELS]
+    : 'Step');
+  const body = document.createElement('div');
+  body.className = 'prop-body';
+  body.append(
+    makeField('prop-node-shape', 'Primitive', shapeSelect),
+    makeToneField('node-accent-tone', node.accent, (tone) => {
+      node.accent = tone;
+      renderAll(false);
+    }),
+    makeField(
+      'prop-node-subtitle',
+      'Note',
+      makeTextarea(node.subtitle, (v) => {
+        node.subtitle = v;
+        renderAll(false);
+      }),
+    ),
+  );
+  form.append(
+    makeCardHeader({
+      art: renderCutoutMarkup({ kind: node.kind, shape: node.shape, width: node.width, height: node.height }),
+      tone: TONE_CSS[node.accent]?.[0],
+      name: nameInput,
+      under: primitive,
+    }),
+    body,
+  );
+}
+
+function makeBranchChips(edge: DiagramEdge): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'prop-field prop-field--block';
+  const label = document.createElement('span');
+  label.className = 'field-label';
+  label.textContent = 'Branch condition';
+  const row = document.createElement('div');
+  row.className = 'branch-chips';
+  for (const chip of [
+    { text: 'Yes', tone: 'emerald' as const },
+    { text: 'No', tone: 'rose' as const },
+  ]) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'branch-chip';
+    btn.textContent = chip.text;
+    btn.style.setProperty('--t', TONE_CSS[chip.tone][0]);
+    btn.setAttribute('aria-pressed', String(edge.label === chip.text && edge.tone === chip.tone));
+    btn.addEventListener('click', () => {
+      pushHistory();
+      edge.label = chip.text;
+      edge.tone = chip.tone;
+      renderAll(true);
+    });
+    row.appendChild(btn);
+  }
+  wrap.append(label, row);
+  return wrap;
+}
+
 export function renderPropertyEditor(): void {
   closeIconMenus();
   const keepFocusId = document.activeElement?.id;
@@ -1162,6 +1255,20 @@ export function renderPropertyEditor(): void {
   propFormContainer.replaceChildren();
   const form = document.createElement('div');
   form.className = 'prop-form';
+  const finish = (): void => {
+    if (sel.type !== 'node') {
+      if (header) form.append(header);
+      form.append(body);
+    }
+    propFormContainer.appendChild(form);
+    const selectionKey = `${sel.type}:${'id' in sel ? sel.id : ''}`;
+    if (selectionKey === lastRenderedSelection) {
+      if (keepFocusId) document.getElementById(keepFocusId)?.focus({ preventScroll: true });
+      const bodyNow = propFormContainer.querySelector<HTMLElement>('.prop-body:not([hidden])');
+      if (bodyNow) bodyNow.scrollTop = keepScroll;
+    }
+    lastRenderedSelection = selectionKey;
+  };
   /** The scrolling body for every selection except a component, whose three tabs each are one. */
   const body = document.createElement('div');
   body.className = 'prop-body';
@@ -1173,6 +1280,12 @@ export function renderPropertyEditor(): void {
     const node = app.doc.nodes.find((n) => n.id === sel.id);
     if (!node) {
       setSelection({ type: 'none' });
+      return;
+    }
+
+    if (app.doc.diagramKind === 'flowchart') {
+      paintFlowchartNode(form, node);
+      finish();
       return;
     }
 
@@ -1660,7 +1773,8 @@ export function renderPropertyEditor(): void {
       return;
     }
 
-    propPanelHeading.textContent = 'Wire properties';
+    const flowchart = app.doc.diagramKind === 'flowchart';
+    propPanelHeading.textContent = flowchart ? 'Flowchart' : 'Wire properties';
     propSelectionActions.hidden = false;
     btnPropDuplicate.hidden = true;
 
@@ -1691,7 +1805,7 @@ export function renderPropertyEditor(): void {
       if (!edge.protocol) delete edge.protocol;
       renderAll(false);
     });
-    body.appendChild(makeField('prop-edge-protocol', 'Protocol', protocolSelect));
+    if (!flowchart) body.appendChild(makeField('prop-edge-protocol', 'Protocol', protocolSelect));
 
     const syncSelect = document.createElement('select');
     syncSelect.className = 'field';
@@ -1721,13 +1835,15 @@ export function renderPropertyEditor(): void {
       else delete edge.latencyMs;
       renderWiresOnly();
     });
-    body.appendChild(makeField('prop-edge-latency', 'Latency', latencyInput, { unit: 'ms' }));
-    body.appendChild(
-      makeTagsField('prop-edge-tags', edge.tags, (next) => {
-        edge.tags = next;
-        renderAll(false);
-      }),
-    );
+    if (!flowchart) {
+      body.appendChild(makeField('prop-edge-latency', 'Latency', latencyInput, { unit: 'ms' }));
+      body.appendChild(
+        makeTagsField('prop-edge-tags', edge.tags, (next) => {
+          edge.tags = next;
+          renderAll(false);
+        }),
+      );
+    } else body.appendChild(makeBranchChips(edge));
 
     // Source / Target: the keyboard route to what dragging a wire end does on the canvas.
     const titleCounts = new Map<string, number>();
@@ -2859,20 +2975,7 @@ export function renderPropertyEditor(): void {
     body.appendChild(tipDiv);
   }
 
-  if (sel.type !== 'node') {
-    if (header) form.append(header);
-    form.append(body);
-  }
-  propFormContainer.appendChild(form);
-
-  // The same selection as last time: keep focus and scroll, so clicking a colour or a shape does not jump the card.
-  const selectionKey = `${sel.type}:${'id' in sel ? sel.id : ''}`;
-  if (selectionKey === lastRenderedSelection) {
-    if (keepFocusId) document.getElementById(keepFocusId)?.focus({ preventScroll: true });
-    const bodyNow = propFormContainer.querySelector<HTMLElement>('.prop-body:not([hidden])');
-    if (bodyNow) bodyNow.scrollTop = keepScroll;
-  }
-  lastRenderedSelection = selectionKey;
+  finish();
 }
 
 // ---------------------------------------------------------------------------

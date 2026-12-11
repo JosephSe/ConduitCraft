@@ -14,6 +14,7 @@ async function warmStrip(page: Page): Promise<void> {
 async function addPage(page: Page): Promise<void> {
   const before = await tabs(page).count();
   await page.locator('#page-add').click();
+  await page.getByRole('menuitem', { name: 'New architecture page' }).click();
   await expect(tabs(page)).toHaveCount(before + 1);
 }
 

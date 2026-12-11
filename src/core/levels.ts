@@ -51,6 +51,8 @@ export function viewOfLevel(root: DiagramDocument, path: LevelPath): DiagramDocu
   if (path.length === 0) return view;
   for (const field of LEVEL_FIELDS) (view as unknown as Record<string, unknown>)[field] = structuredClone(content[field]);
   if (!content.frames) delete view.frames;
+  if (content.diagramKind === 'flowchart') view.diagramKind = 'flowchart';
+  else delete view.diagramKind;
   return view;
 }
 
@@ -58,6 +60,8 @@ export function viewOfLevel(root: DiagramDocument, path: LevelPath): DiagramDocu
 export function writeLevelBack(root: DiagramDocument, path: LevelPath, view: DiagramDocument): void {
   if (path.length === 0) {
     Object.assign(root, view);
+    if (view.diagramKind === 'flowchart') root.diagramKind = 'flowchart';
+    else delete root.diagramKind;
     return;
   }
   const parentContent = contentAt(root, path.slice(0, -1));
@@ -69,8 +73,9 @@ export function writeLevelBack(root: DiagramDocument, path: LevelPath, view: Dia
     zones: view.zones,
     notesCards: view.notesCards,
     ...(view.frames?.length ? { frames: view.frames } : {}),
+    ...(view.diagramKind === 'flowchart' ? { diagramKind: 'flowchart' as const } : {}),
   };
-  const skip = new Set<string>([...LEVEL_FIELDS, ...LEVEL_OWN_SHELL]);
+  const skip = new Set<string>([...LEVEL_FIELDS, ...LEVEL_OWN_SHELL, 'diagramKind']);
   for (const [key, value] of Object.entries(view)) if (!skip.has(key)) (root as unknown as Record<string, unknown>)[key] = value;
 }
 

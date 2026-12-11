@@ -59,12 +59,14 @@ function serializeScriptJson(data: unknown): string {
     .replace(/&/g, '\\u0026');
 }
 
-function nodeShapeAttr(node: DiagramNode): string {
+function nodeShapeAttr(node: DiagramNode, flowchart = false): string {
+  const mark = flowchart && node.shape === 'diamond' && !node.title.trim().endsWith('?') ? ' data-flow-mark="?"' : '';
   if (storeDrawsCylinder(node.kind, node.shape)) return storeDrawsBucket(node.kind, node.shape) ? ' data-shape="cylinder" data-bucket="true"' : ' data-shape="cylinder"';
   if (queueDrawsPipe(node.kind, node.shape)) return ' data-shape="pipe"';
   if (balancerDrawsTrapezoid(node.kind, node.shape)) return ' data-shape="trapezoid"';
+  if (flowchart && node.shape === 'card') return ' data-shape="card"';
   if (!node.shape || node.shape === 'card') return '';
-  return ` data-shape="${escapeHtml(node.shape)}"`;
+  return ` data-shape="${escapeHtml(node.shape)}"${mark}`;
 }
 
 function nodePlateMarkup(node: DiagramNode, direction: 'LR' | 'TD'): string {
@@ -108,6 +110,7 @@ function renderExportedNode(
   related?: Set<string>,
   direction: 'LR' | 'TD' = 'LR',
   zIndex?: number,
+  flowchart = false,
 ): string {
   const multiSel = options?.initialSelection?.type === 'multi' ? options.initialSelection : null;
   const hasSelection = Boolean(options?.initialSelection && options.initialSelection.type !== 'none');
@@ -120,7 +123,7 @@ function renderExportedNode(
   const isRel = Boolean(multiSel && related?.has(node.id) && !isSel);
   const isDim = Boolean(multiSel && multiSel.ids.length > 0 && !isSel && !isRel);
   const stateCls = isRel ? ' is-related' : isDim ? ' is-dimmed' : '';
-  const shape = nodeShapeAttr(node) + (node.external ? ' data-external="true"' : '');
+  const shape = nodeShapeAttr(node, flowchart) + (node.external ? ' data-external="true"' : '');
   const box = nodeBoxStyle(node) + (zIndex !== undefined ? `; z-index: ${zIndex}` : '');
   const plate = nodePlateMarkup(node, direction);
   const badges = renderNodeBadges(node, options);
@@ -384,7 +387,7 @@ export function generateStandaloneHtml(doc: DiagramDocument, options?: Standalon
         .join('')}</div></nav>`
     : '';
   const nodesMarkup = doc.nodes
-    .map((n, idx) => renderExportedNode(n, idx, options, related, doc.direction, stackZ(n.id)))
+    .map((n, idx) => renderExportedNode(n, idx, options, related, doc.direction, stackZ(n.id), doc.diagramKind === 'flowchart'))
     .join('\n');
 
   const simButtonsMarkup = simulations
@@ -487,7 +490,7 @@ ${fontsTags(options?.fontFaceCss)}`;
       </div>`;
 
   return `<!DOCTYPE html>
-<html lang="en"${doc.style ? ` data-style="${doc.style}"` : ''}>
+<html lang="en"${doc.style ? ` data-style="${doc.style}"` : ''}${doc.diagramKind === 'flowchart' ? ' data-diagram-kind="flowchart"' : ''}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">

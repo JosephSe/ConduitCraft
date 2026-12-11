@@ -193,6 +193,20 @@
     min-inline-size: 0;
   }
 
+  .doc-kind-mark {
+    display: none;
+    align-items: center;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    border: 1px solid var(--cc-hair-2);
+    font: 600 0.68rem/1.2 var(--cc-font-map);
+    color: var(--cc-ink-2);
+    white-space: nowrap;
+  }
+
+  html[data-diagram-kind="flowchart"] .slot-n { display: none; }
+  html[data-diagram-kind="flowchart"] .doc-kind-mark:not([hidden]) { display: inline-flex; }
+
   /* The save state is plain text in --ink-3, with a colour only when something is wrong. */
   .save-state {
     font: var(--cc-font-meta);

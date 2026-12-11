@@ -371,6 +371,9 @@
   .prop-quiet-btn { block-size: 30px; padding-inline: 10px; border: 0; border-radius: 8px; background: none; display: inline-flex; align-items: center; gap: 6px; font: var(--cc-font-control); color: var(--cc-ink-2); cursor: pointer; }
   .prop-quiet-btn:hover { background: var(--cc-well); color: var(--cc-ink); }
   .prop-quiet-btn:focus-visible { outline: 2px solid var(--cc-ink); outline-offset: 1px; }
+  .branch-chips { display: flex; gap: 0.4rem; }
+  .branch-chip { block-size: 30px; padding-inline: 0.75rem; border-radius: 999px; border: 1px solid var(--t, var(--cc-hair-2)); background: transparent; color: var(--t, var(--cc-ink)); font: 600 0.8rem/1 var(--cc-font-sans); cursor: pointer; }
+  .branch-chip[aria-pressed="true"] { background: var(--t, var(--cc-ink)); color: var(--cc-sheet); }
   .with-swatch { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; align-items: center; }
   @media (pointer: coarse) {
     .swatch-picker { gap: 4px; }
