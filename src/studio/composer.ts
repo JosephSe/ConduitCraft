@@ -49,8 +49,9 @@ function openKind(): 'architecture' | 'flowchart' {
 }
 
 function catalogGroups(): Array<{ label: string; items: Item[] }> {
-  if (openKind() === 'flowchart') return [{ label: 'Flowchart', items: FLOWCHART_STENCILS.map((s) => ({ id: s.id })) }];
-  return GROUPS;
+  if (openKind() !== 'flowchart') return GROUPS;
+  const structure = GROUPS[GROUPS.length - 1];
+  return [{ label: 'Flowchart', items: FLOWCHART_STENCILS.map((s) => ({ id: s.id })) }, structure];
 }
 let input: HTMLInputElement | null = null;
 let listEl: HTMLElement | null = null;

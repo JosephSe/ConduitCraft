@@ -101,7 +101,8 @@ import {
 } from '../core/layout';
 import { normalizeBrandAccent } from '../core/brand';
 import { normalizeBudgetMs } from '../core/insights';
-import { FLOWCHART_SHAPE_LABELS, FLOWCHART_SHAPES, flowchartNodeSize } from '../core/diagramKind';
+import { setShape } from '../core/appearance';
+import { FLOWCHART_SHAPE_LABELS, FLOWCHART_SHAPES } from '../core/diagramKind';
 import { NODE_SHAPE_LABELS, NODE_SHAPES, nodeShapeFrame, sanitizeIconImage } from '../core/nodeStyle';
 import { TONE_CSS, TONE_META } from '../shared/tones';
 import { findStencil } from '../templates/presets';
@@ -1179,12 +1180,10 @@ function paintFlowchartNode(form: HTMLElement, node: DiagramNode): void {
     shapeSelect.appendChild(opt);
   }
   shapeSelect.addEventListener('change', () => {
-    pushHistory();
     const next = shapeSelect.value as NodeShape;
-    node.shape = next;
-    const size = flowchartNodeSize(next);
-    node.width = size.width;
-    node.height = size.height;
+    if ((node.shape ?? 'rounded') === next) return;
+    pushHistory();
+    setShape([node], next, 'flowchart');
     renderAll(true);
   });
   const primitive = (node.shape && node.shape in FLOWCHART_SHAPE_LABELS

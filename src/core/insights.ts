@@ -518,8 +518,9 @@ const CHECKS: Record<InsightCode, (doc: DiagramDocument) => InsightIssue[]> = {
   'external-unprotected': externalUnprotected,
 };
 
-/** Every issue the rules find, most severe first, ignoring mutes. */
+/** Every issue the rules find, most severe first, ignoring mutes. A flowchart has none of these architecture rules. */
 export function runInsights(doc: DiagramDocument): InsightIssue[] {
+  if (doc.diagramKind === 'flowchart') return [];
   return INSIGHT_RULES.flatMap((rule) => CHECKS[rule.code](doc));
 }
 

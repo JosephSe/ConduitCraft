@@ -300,7 +300,7 @@ function flowStencil(
 export const FLOWCHART_STENCILS: StencilDefinition[] = [
   flowStencil({ id: 'flow-terminal', paletteTitle: 'Start / End', paletteSub: 'Pill', defaultTitle: 'Start', shape: 'pill', accent: 'emerald' }),
   flowStencil({ id: 'flow-step', paletteTitle: 'Step', paletteSub: 'Rounded', defaultTitle: 'Step', shape: 'rounded', accent: 'blue' }),
-  flowStencil({ id: 'flow-decision', paletteTitle: 'Decision', paletteSub: 'Diamond', defaultTitle: 'Decision?', shape: 'diamond', accent: 'blue' }),
+  flowStencil({ id: 'flow-decision', paletteTitle: 'Decision', paletteSub: 'Diamond', defaultTitle: 'Decision', shape: 'diamond', accent: 'blue' }),
   flowStencil({ id: 'flow-io', paletteTitle: 'Input / Output', paletteSub: 'Trapezoid', defaultTitle: 'Input', shape: 'trapezoid', accent: 'blue' }),
   flowStencil({ id: 'flow-wait', paletteTitle: 'Wait / Event', paletteSub: 'Hexagon', defaultTitle: 'Wait', shape: 'hexagon', accent: 'blue' }),
   flowStencil({ id: 'flow-subflow', paletteTitle: 'Subflow', paletteSub: 'Card', defaultTitle: 'Subflow', shape: 'card', accent: 'blue' }),

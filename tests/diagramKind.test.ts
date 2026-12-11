@@ -7,7 +7,8 @@ import { restoreArchitecturePlates } from '../src/core/layout.ts';
 import { viewOfLevel, writeLevelBack } from '../src/core/levels.ts';
 import { addPage, movePage } from '../src/core/pageOps.ts';
 import { viewOfPage, writePageBack } from '../src/core/pages.ts';
-import { importMermaidOrBlueprint, serializeToBlueprintMarkdown } from '../src/core/parser.ts';
+import { runInsights, runInsightsAllLevels } from '../src/core/insights.ts';
+import { importMermaidOrBlueprint, serializeMermaidBlock, serializeToBlueprintMarkdown } from '../src/core/parser.ts';
 import { parseBlueprintJson, serializeBlueprintJson } from '../src/exporter/blueprintJson.ts';
 import { createBlankDocument, createNodeFromStencil } from '../src/templates/presets.ts';
 import type { DiagramNode } from '../src/types.ts';
@@ -130,6 +131,28 @@ flowchart TD
     assert.equal(md.doc.diagramKind, undefined);
     assert.ok(md.doc.nodes[0].width > 196);
     assert.equal(typeof MIGRATIONS[15], 'function');
+  });
+
+  it('skips architecture review rules on a flowchart page and on a flowchart child', () => {
+    const flow = createBlankDocument();
+    flow.diagramKind = 'flowchart';
+    flow.nodes = [node('alone')];
+    assert.deepEqual(runInsights(flow), []);
+
+    const parent = createBlankDocument();
+    const host = node('host');
+    host.child = { diagramKind: 'flowchart', nodes: [node('inner')], edges: [], zones: [], notesCards: [] };
+    parent.nodes = [host];
+    assert.deepEqual(runInsightsAllLevels(parent).filter((issue) => issue.path.length > 0), []);
+    assert.ok(runInsights(parent).some((issue) => issue.code === 'orphan'));
+  });
+
+  it('writes an input/output plate as a Mermaid trapezoid', () => {
+    const doc = createBlankDocument();
+    const io = node('read', 'trapezoid');
+    io.title = 'Read file';
+    doc.nodes = [io];
+    assert.match(serializeMermaidBlock(doc), /read\[\/"Read file[^\]]*\\\]/);
   });
 
   it('maps a detected plate without inventing a new kind', () => {

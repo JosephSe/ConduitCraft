@@ -1,7 +1,9 @@
+import type { Lens } from '../core/lens';
 import type { DiagramDocument, StreamTone } from '../types';
 import { type WorldRect, nodeRect, contentWorldBounds, frameRectInViewport } from './viewportFrame';
 import { app, applyTransform, setSelection, fitToViewport } from './state';
-import { workspace, viewport } from './dom';
+import { hudStatusTip, workspace, viewport } from './dom';
+import { TOOL_TIPS } from './pointerTool';
 import { TONE_META } from '../shared/tones';
 import { renderUiIconMarkup } from '../ui/icons';
 
@@ -64,6 +66,8 @@ export class PresentationManager {
 
   private barEl: HTMLElement | null = null;
   private captionEl: HTMLElement | null = null;
+  /** Lens to put back on exit, when entering the tour left Design. */
+  private returnLens: Lens | null = null;
 
   public get isPresenting(): boolean {
     return this.active;
@@ -100,11 +104,14 @@ export class PresentationManager {
         document.body.dataset.presenting = 'true';
       }
 
-      // Switch to Data View if in Design mode
+      // Switch to Data View if in Design mode. Remember the lens so exit can put it back:
+      // a flowchart page hides the Design tab, so leaving the tour would otherwise stay read-only.
       if (app.workspaceMode !== 'data') {
+        this.returnLens = app.lens;
         app.workspaceMode = 'data';
         if (workspace && workspace.dataset) {
           workspace.dataset.mode = 'data';
+          workspace.dataset.lens = app.lens;
         }
         const dataRadio = document.querySelector<HTMLInputElement>(
           'input[name="workspace-mode"][value="data"]',
@@ -137,10 +144,31 @@ export class PresentationManager {
       }
       if (this.barEl) this.barEl.hidden = true;
       if (this.captionEl) this.captionEl.hidden = true;
+      this.restoreLens();
       if (typeof window !== 'undefined' && Boolean((viewport as any)?.getBoundingClientRect)) {
         fitToViewport();
       }
     }
+  }
+
+  /** Put Design (or whichever lens the tour left) back, including the radios and the properties panes. */
+  private restoreLens(): void {
+    const lens = this.returnLens;
+    this.returnLens = null;
+    if (!lens || lens === 'present') return;
+    app.lens = lens;
+    if (workspace?.dataset) {
+      workspace.dataset.mode = app.workspaceMode;
+      workspace.dataset.lens = app.lens;
+    }
+    const value = lens === 'review' ? 'review' : lens === 'traffic' ? 'data' : 'design';
+    const radio = document.querySelector<HTMLInputElement>(`input[name="workspace-mode"][value="${value}"]`);
+    if (radio) radio.checked = true;
+    const designPane = document.getElementById('design-inspector-pane');
+    const dataPane = document.getElementById('data-inspector-pane');
+    if (designPane) designPane.hidden = app.workspaceMode !== 'design';
+    if (dataPane) dataPane.hidden = app.workspaceMode !== 'data';
+    if (hudStatusTip && app.workspaceMode === 'design') hudStatusTip.textContent = TOOL_TIPS[app.pointerTool];
   }
 
   private styles: Promise<unknown> | null = null;

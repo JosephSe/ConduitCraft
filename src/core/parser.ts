@@ -1812,6 +1812,7 @@ function formatMermaidNodeBase(node: DiagramNode, safeId: string): string {
   if (node.shape === 'asymmetric') return `${safeId}>${label}]`;
   if (node.shape === 'pill') return `${safeId}([${label}])`;
   if (node.shape === 'rounded') return `${safeId}(${label})`;
+  if (node.shape === 'trapezoid') return `${safeId}[/${label}\\]`;
 
   switch (node.kind) {
     case 'actor':

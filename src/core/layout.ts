@@ -55,14 +55,10 @@ export function placedNodeSize(node: DiagramNode, diagramKind?: DiagramKind): { 
   return nodeShapeFrame(getNodeDimensions(node.kind), node.shape);
 }
 
-/** Drop the flowchart flag and put each plate back to its architecture size. */
+/** Drop the flowchart flag, grow each plate back to architecture size, and lay the page out so the larger plates do not overlap. */
 export function restoreArchitecturePlates(doc: DiagramDocument): void {
   delete doc.diagramKind;
-  for (const node of doc.nodes) {
-    const frame = placedNodeSize(node);
-    node.width = frame.width;
-    node.height = frame.height;
-  }
+  autoLayoutDocument(doc);
 }
 
 /** Shrink a drum that is still the old card size. A custom size stays put, and the box stays centered. */
