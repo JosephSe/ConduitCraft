@@ -111,9 +111,12 @@ function paintFrames(): void {
 
 function paintDiagramKind(): void {
   const kind = app.doc.diagramKind === 'flowchart' ? 'flowchart' : 'architecture';
-  document.documentElement.dataset.diagramKind = kind;
+  // Rewriting an unchanged attribute still notifies observers. The dock reads that as a page change and puts the
+  // carried component back, so Shift-click would place only once.
+  const root = document.documentElement;
+  if (root.dataset.diagramKind !== kind) root.dataset.diagramKind = kind;
   const workspaceEl = document.getElementById('workspace');
-  if (workspaceEl) workspaceEl.dataset.diagramKind = kind;
+  if (workspaceEl && workspaceEl.dataset.diagramKind !== kind) workspaceEl.dataset.diagramKind = kind;
   const mark = document.getElementById('doc-kind-mark');
   if (mark) mark.hidden = kind !== 'flowchart';
   if (kind !== 'flowchart' || (app.lens !== 'traffic' && app.lens !== 'review')) return;

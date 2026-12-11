@@ -205,7 +205,11 @@ export function initDock(): void {
   new MutationObserver(() => {
     if (armedId && (app.pointerTool !== 'select' || app.workspaceMode !== 'design')) disarm();
   }).observe(document.getElementById('workspace')!, { attributes: true, attributeFilter: ['data-tool', 'data-mode'] });
+  let shownKind = document.documentElement.dataset.diagramKind ?? 'architecture';
   new MutationObserver(() => {
+    const next = document.documentElement.dataset.diagramKind ?? 'architecture';
+    if (next === shownKind) return;
+    shownKind = next;
     disarm();
     renderFavourites();
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-diagram-kind'] });
