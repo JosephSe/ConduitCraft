@@ -2053,4 +2053,6 @@ export function updateVisualSelectionHighlights(): void {
       badgeEl.classList.remove('is-dimmed');
     }
   }
+  if (app.doc.diagramKind === 'flowchart') void import('./flowBuild').then((m) => m.syncDecisionSpurs());
+  else document.querySelectorAll('.flow-spur').forEach((el) => el.remove());
 }

@@ -493,7 +493,9 @@ describe('portable export', () => {
     const portRight = new MockDOMNode('button');
     portRight.className = 'node-port';
     portRight.setAttribute('data-port', 'right');
-    node1.append(hitBtn, dragHandle, portTop, portRight);
+    const spur = new MockDOMNode('button');
+    spur.className = 'flow-spur';
+    node1.append(hitBtn, dragHandle, portTop, portRight, spur);
 
     // 2. Wire group with waypoint handle and selection
     const wireGroup = new MockDOMNode('g');
@@ -518,6 +520,7 @@ describe('portable export', () => {
 
     // Sanity check before cleaning
     assert.equal(stage.querySelectorAll('.drag-handle, .node-drag-handle').length, 1);
+    assert.equal(stage.querySelectorAll('.flow-spur').length, 1);
     assert.equal(stage.querySelectorAll('.node-port').length, 2);
     assert.equal(stage.querySelectorAll('.waypoint-handle, .conduit-waypoint-handle').length, 1);
     assert.equal(stage.querySelectorAll('.marquee-box').length, 1);
@@ -533,6 +536,7 @@ describe('portable export', () => {
     assert.equal(stage.querySelectorAll('.drag-handle, .node-drag-handle, .sim-drag-handle').length, 0);
     assert.equal(stage.querySelectorAll('.node-port').length, 0);
     assert.equal(stage.querySelectorAll('.waypoint-handle, .conduit-waypoint-handle, .wire-handle').length, 0);
+    assert.equal(stage.querySelectorAll('.flow-spur').length, 0);
 
     // All temporary overlays and drag ghosts stripped
     assert.equal(

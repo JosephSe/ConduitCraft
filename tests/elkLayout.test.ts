@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { applyElkPlan, planElkLayout } from '../src/core/elkLayout.ts';
 import { parseBlueprintJson } from '../src/exporter/blueprintJson.ts';
+import { createBlankDocument, createNodeFromStencil, createWireEdge } from '../src/templates/presets.ts';
 import type { DiagramDocument } from '../src/types.ts';
 
 const dir = new URL('../src/examples/', import.meta.url);
@@ -144,5 +145,86 @@ describe('layered (ELK) layout', () => {
     desk.locked = true;
     await arrange(doc, { direction: 'LR' });
     assert.deepEqual([desk.x, desk.width], [206, 918]);
+  });
+
+  it('stacks a top-to-bottom flow inside vertical swimlanes', async () => {
+    const doc = createBlankDocument();
+    doc.direction = 'TD';
+    doc.zones = [
+      { id: 'customer', number: '01', title: 'Customer', subtitle: '', x: 40, width: 320 },
+      { id: 'billing', number: '02', title: 'Billing', subtitle: '', x: 400, width: 320 },
+    ];
+    const ask = createNodeFromStencil('service', 80, 80, 0);
+    const wait = createNodeFromStencil('service', 80, 280, 1);
+    const charge = createNodeFromStencil('service', 440, 80, 2);
+    ask.id = 'ask';
+    wait.id = 'wait';
+    charge.id = 'charge';
+    ask.width = wait.width = charge.width = 180;
+    ask.height = wait.height = charge.height = 72;
+    doc.nodes = [ask, wait, charge];
+    doc.edges = [createWireEdge('ask', 'wait'), createWireEdge('ask', 'charge')];
+
+    const laneOf = (n: Node) => doc.zones.find((z) => n.x + n.width / 2 >= z.x && n.x + n.width / 2 < z.x + z.width)?.id;
+    const { moved } = await arrange(doc, { direction: 'TD' });
+    assert.ok(moved > 0);
+    assert.equal(doc.direction, 'TD');
+    const at = new Map(doc.nodes.map((n) => [n.id, n]));
+    assert.ok(at.get('wait')!.y > at.get('ask')!.y, 'the column stacks downward');
+    assert.ok(at.get('charge')!.y > at.get('ask')!.y, 'the next column is also below the start');
+    assert.equal(laneOf(at.get('ask')!), 'customer');
+    assert.equal(laneOf(at.get('wait')!), 'customer');
+    assert.equal(laneOf(at.get('charge')!), 'billing');
+    for (const n of doc.nodes) {
+      const lane = doc.zones.find((z) => z.id === laneOf(n))!;
+      assert.ok(n.x >= lane.x && n.x + n.width <= lane.x + lane.width, `${n.title} sits inside ${lane.title}`);
+    }
+    assert.ok(doc.zones[1].x >= doc.zones[0].x + doc.zones[0].width);
+
+    const again = await arrange(doc, { direction: 'TD' });
+    assert.equal(again.moved, 0);
+  });
+
+  it('places a decision and a step side by side in one top-to-bottom column', async () => {
+    const doc = createBlankDocument();
+    doc.diagramKind = 'flowchart';
+    doc.direction = 'TD';
+    doc.zones = [
+      { id: 'customer', number: '01', title: 'Customer', subtitle: '', x: 40, width: 520 },
+      { id: 'billing', number: '02', title: 'Billing', subtitle: '', x: 600, width: 360 },
+    ];
+    const ask = createNodeFromStencil('flow-step', 80, 80, 0);
+    const decide = createNodeFromStencil('flow-decision', 80, 280, 1);
+    const step = createNodeFromStencil('flow-step', 320, 280, 2);
+    const charge = createNodeFromStencil('flow-step', 640, 80, 3);
+    ask.id = 'ask';
+    decide.id = 'decide';
+    step.id = 'step';
+    charge.id = 'charge';
+    doc.nodes = [ask, decide, step, charge];
+    doc.edges = [createWireEdge('ask', 'decide'), createWireEdge('ask', 'step'), createWireEdge('ask', 'charge')];
+
+    const laneOf = (n: Node) => doc.zones.find((z) => n.x + n.width / 2 >= z.x && n.x + n.width / 2 < z.x + z.width)?.id;
+    await arrange(doc, { direction: 'TD' });
+    const at = new Map(doc.nodes.map((n) => [n.id, n]));
+    const decision = at.get('decide')!;
+    const beside = at.get('step')!;
+    assert.equal(decision.height, 104);
+    assert.equal(beside.height, 72);
+    assert.equal(laneOf(decision), 'customer');
+    assert.equal(laneOf(beside), 'customer');
+    assert.equal(laneOf(at.get('charge')!), 'billing');
+    assert.ok(
+      decision.y < beside.y + beside.height && beside.y < decision.y + decision.height,
+      'the shorter step shares the decision’s row',
+    );
+    assert.equal(overlap(decision, beside), false);
+    for (const n of doc.nodes) {
+      const lane = doc.zones.find((z) => z.id === laneOf(n))!;
+      assert.ok(n.x >= lane.x && n.x + n.width <= lane.x + lane.width, `${n.id} sits inside ${lane.title}`);
+    }
+
+    const again = await arrange(doc, { direction: 'TD' });
+    assert.equal(again.moved, 0);
   });
 });

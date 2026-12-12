@@ -6,9 +6,9 @@
  *
  * What it honours:
  *  - fixed wire ends (a wire whose source or target side is not "auto") stay on that side of the component;
- *  - zones (the numbered columns) are layers, so a component stays in the zone it is in, left to right. Each zone's
- *    components are placed inside that zone, and a zone too narrow for them is widened (the zones after it move
- *    right to keep their gaps), so arranging again finds every component in the same zone and changes nothing;
+ *  - zones stay vertical columns. Left-to-right flow partitions across them. Top-to-bottom flow stacks each
+ *    column downward. A column too narrow for its components is widened, and the columns after it move right
+ *    to keep their gaps, so arranging again finds every component in the same column and changes nothing;
  *  - locked components stay exactly where they are, and are left out of the arranging.
  */
 import ELK from 'elkjs/lib/elk.bundled.js';
@@ -64,10 +64,11 @@ export async function planElkLayout(doc: DiagramDocument, options: ElkLayoutOpti
     }),
   );
 
-  // Zones are layers only in a left-to-right layout, and only when every movable component sits in one.
+  // Zones are vertical columns. Left-to-right flow partitions along them. Top-to-bottom flow keeps the columns
+  // and stacks each one downward. Either way, every movable component has to sit in a column first.
   const zoneOf = new Map<string, number>();
   const zones = [...doc.zones].sort((a, b) => a.x - b.x);
-  if (direction === 'LR' && zones.length > 0) {
+  if (zones.length > 0) {
     for (const n of movable) {
       const cx = n.x + n.width / 2;
       const index = zones.findIndex((z) => cx >= z.x && cx < z.x + z.width);
@@ -75,6 +76,7 @@ export async function planElkLayout(doc: DiagramDocument, options: ElkLayoutOpti
     }
   }
   const useZones = zoneOf.size === movable.length && new Set(zoneOf.values()).size > 1;
+  const partition = useZones && direction === 'LR';
 
   const wires = doc.edges.filter((e) => e.from !== e.to && e.route !== 'under' && ids.has(e.from) && ids.has(e.to));
   const ports = new Map<string, ElkPort[]>();
@@ -101,7 +103,7 @@ export async function planElkLayout(doc: DiagramDocument, options: ElkLayoutOpti
       'elk.spacing.nodeNode': String(gaps.node),
       'elk.layered.spacing.nodeNodeBetweenLayers': String(gaps.layer),
       'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
-      ...(useZones ? { 'elk.partitioning.activate': 'true' } : {}),
+      ...(partition ? { 'elk.partitioning.activate': 'true' } : {}),
     },
     children: movable.map((n) => {
       const own = ports.get(n.id);
@@ -109,7 +111,7 @@ export async function planElkLayout(doc: DiagramDocument, options: ElkLayoutOpti
         id: n.id,
         ...sizes.get(n.id)!,
         ...(own ? { ports: own, layoutOptions: { 'elk.portConstraints': 'FIXED_SIDE' } } : {}),
-        ...(useZones ? { layoutOptions: { ...(own ? { 'elk.portConstraints': 'FIXED_SIDE' } : {}), 'elk.partitioning.partition': String(zoneOf.get(n.id)) } } : {}),
+        ...(partition ? { layoutOptions: { ...(own ? { 'elk.portConstraints': 'FIXED_SIDE' } : {}), 'elk.partitioning.partition': String(zoneOf.get(n.id)) } } : {}),
       };
     }),
     edges,
@@ -133,6 +135,9 @@ export async function planElkLayout(doc: DiagramDocument, options: ElkLayoutOpti
     positions.set(c.id, { x: snap(anchorX + c.x! - minX), y: snap(anchorY + c.y! - minY), ...size });
   }
   if (!useZones) return { direction, positions };
+  if (direction === 'TD') {
+    return { direction, positions, zones: packColumnsDown(placed, positions, zones, zoneOf, sizes, gaps.node) };
+  }
 
   // ELK keeps the partitions apart but knows nothing of where the zones are, so each partition is moved into its
   // own zone: centred in it, with the zone widened when the partition does not fit.
@@ -163,6 +168,85 @@ export async function planElkLayout(doc: DiagramDocument, options: ElkLayoutOpti
     at.x = snap(c.x! + shift.get(zoneOf.get(c.id)!)!);
   }
   return { direction, positions, zones: zonePlan };
+}
+
+/**
+ * Top-to-bottom flow keeps each swimlane as a vertical column. ELK has already stacked the components downward;
+ * this only slides each row sideways so it sits inside its column, widening a column that is too narrow.
+ */
+function packColumnsDown(
+  placed: ReadonlyArray<{ id: string; x?: number }>,
+  positions: ElkPlan['positions'],
+  zones: DiagramDocument['zones'],
+  zoneOf: Map<string, number>,
+  sizes: Map<string, { width: number; height: number }>,
+  nodeGap: number,
+): NonNullable<ElkPlan['zones']> {
+  const byZone = new Map<number, Array<{ id: string; elkX: number; y: number; height: number }>>();
+  for (const node of placed) {
+    const at = positions.get(node.id);
+    const index = zoneOf.get(node.id);
+    if (!at || index === undefined) continue;
+    const column = byZone.get(index) ?? [];
+    column.push({ id: node.id, elkX: node.x ?? 0, y: at.y, height: at.height });
+    byZone.set(index, column);
+  }
+
+  // A decision and a step in one layer do not share a y: ELK centres the shorter one. They still
+  // overlap vertically, so they belong in one row instead of both being centred on the same x.
+  const rows: Array<{ index: number; items: Array<{ id: string; elkX: number }> }> = [];
+  const widthOf = new Map<number, number>();
+  for (const [index, column] of byZone) {
+    column.sort((a, b) => a.y - b.y || a.elkX - b.elkX || a.id.localeCompare(b.id));
+    let group: typeof column = [];
+    let bottom = 0;
+    const close = () => {
+      if (group.length === 0) return;
+      group.sort((a, b) => a.elkX - b.elkX || a.id.localeCompare(b.id));
+      const span = group.reduce((sum, item) => sum + (sizes.get(item.id)?.width ?? 0), 0) + Math.max(0, group.length - 1) * nodeGap;
+      widthOf.set(index, Math.max(widthOf.get(index) ?? 0, span));
+      rows.push({ index, items: group });
+      group = [];
+    };
+    for (const node of column) {
+      if (group.length > 0 && node.y < bottom) {
+        group.push(node);
+        bottom = Math.max(bottom, node.y + node.height);
+      } else {
+        close();
+        group = [node];
+        bottom = node.y + node.height;
+      }
+    }
+    close();
+  }
+
+  const zonePlan: NonNullable<ElkPlan['zones']> = new Map();
+  let previousRight = 0;
+  zones.forEach((zone, index) => {
+    const span = widthOf.get(index) ?? 0;
+    const needed = Math.ceil((span + ZONE_PAD * 2) / 16) * 16;
+    const gap = index === 0 ? 0 : zone.x - (zones[index - 1].x + zones[index - 1].width);
+    const x = zone.locked || index === 0 ? zone.x : previousRight + gap;
+    const width = zone.locked ? zone.width : Math.max(zone.width, needed);
+    zonePlan.set(zone.id, { x, width });
+    previousRight = x + width;
+  });
+
+  for (const row of rows) {
+    const zone = zonePlan.get(zones[row.index]?.id ?? '');
+    if (!zone) continue;
+    const span =
+      row.items.reduce((sum, item) => sum + (sizes.get(item.id)?.width ?? 0), 0) + Math.max(0, row.items.length - 1) * nodeGap;
+    let cursor = zone.x + (zone.width - span) / 2;
+    for (const item of row.items) {
+      const at = positions.get(item.id);
+      if (!at) continue;
+      at.x = snap(cursor);
+      cursor += (sizes.get(item.id)?.width ?? 0) + nodeGap;
+    }
+  }
+  return zonePlan;
 }
 
 /** Move the components (and the zones, when the plan places them) to where the plan says. */
