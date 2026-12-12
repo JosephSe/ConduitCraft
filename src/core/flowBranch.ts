@@ -179,6 +179,8 @@ function findOp(s: string, from: number): FoundOp | null {
 function readLabeled(s: string, i: number): FoundOp | null {
   const opener = s[i];
   if (opener !== '-' && opener !== '~') return null;
+  // A hyphen inside a name (Pre-check, Two-factor) is not a wire. The opener follows a space.
+  if (i > 0 && !/\s/.test(s[i - 1] ?? '')) return null;
   const closer = opener === '-' ? '->' : '~>';
   const end = s.indexOf(closer, i + 1);
   if (end < 0) return null;

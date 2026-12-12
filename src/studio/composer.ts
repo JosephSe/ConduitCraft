@@ -17,7 +17,7 @@ import { viewport } from './dom';
 import { attachStencilDragAndDrop } from './interactions';
 import { findPaletteCommand } from './palette';
 import { renderAll } from './render';
-import { app, fitSelection, getViewportWorldCenter, pushHistory, screenToWorld, setSelection } from './state';
+import { app, fitSelection, getViewportWorldCenter, mutateWithHistory, screenToWorld, setSelection } from './state';
 import { notify } from './toast';
 import { createDemoPane, showDemo } from './trayDemo';
 import { WORDS, displayName, searchTray } from './trayWords';
@@ -77,18 +77,25 @@ function runChain(raw: string): void {
     return;
   }
   if (plan.nodes.length === 0) return;
-  pushHistory();
   const rect = viewport.getBoundingClientRect();
   const [x] = screenToWorld(rect.left + 72, rect.top + 72);
   const [, y] = getViewportWorldCenter();
-  const { added, wired } = applyBuild(app.doc, plan, { x, y });
+  let added: string[] = [];
+  let wired: string[] = [];
+  const changed = mutateWithHistory(() => {
+    const built = applyBuild(app.doc, plan, { x, y });
+    added = built.added;
+    wired = built.wired;
+    return added.length > 0 || wired.length > 0;
+  });
+  if (!changed) return;
   if (added.length === 1) setSelection({ type: 'node', id: added[0] });
   else if (added.length > 1) setSelection({ type: 'multi', ids: added });
   renderAll(true);
   if (added.length > 0) fitSelection();
   const placed = added.length === 1 ? 'Placed 1 new' : `Placed ${added.length} new`;
   const links = wired.length === 1 ? 'wired 1' : `wired ${wired.length}`;
-  const message = `${placed} and ${links}.`;
+  const message = wired.length === 0 ? `${placed}.` : `${placed} and ${links}.`;
   announce(message);
   notify(message);
 }

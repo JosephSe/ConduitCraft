@@ -116,13 +116,10 @@ function spur(nodeId: string, role: 'yes' | 'no', dir: FlowDir): HTMLButtonEleme
   const grow = () => growFlowStep(nodeId, dir, { label: role === 'yes' ? 'Yes' : 'No', tone: role === 'yes' ? 'emerald' : 'rose' });
   btn.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
-    // Cancel the click that would otherwise land on the step underneath once this spur is gone.
-    e.preventDefault();
     e.stopPropagation();
-    btn.setPointerCapture(e.pointerId);
   });
-  btn.addEventListener('pointerup', (e) => {
-    if (e.button !== 0) return;
+  // Click covers a press and Enter or Space. A drag that leaves the spur never clicks, so it does not grow a step.
+  btn.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
     grow();

@@ -246,7 +246,7 @@ export function resolveCssVariables(
 
 /**
  * Cleans a cloned stage DOM tree for pixel-perfect export:
- * - Strips drag handles (.drag-handle, .node-drag-handle, .sim-drag-handle)
+ * - Strips drag handles (.drag-handle, .node-drag-handle, .sim-drag-handle) and Yes/No spurs (.flow-spur)
  * - Strips ports (.node-port)
  * - Strips waypoint handles (.waypoint-handle, .conduit-waypoint-handle, .wire-handle)
  * - Strips selection overlays, boxes, rings, guides, draft wire, and drag ghosts
@@ -256,7 +256,7 @@ export function resolveCssVariables(
 export function cleanClonedStage(clone: HTMLElement, options?: { preserveSelection?: boolean }): void {
   // 1. Remove interactive handles and ports
   const handlesAndPorts = clone.querySelectorAll(
-    '.drag-handle, .node-drag-handle, .sim-drag-handle, .node-port, .waypoint-handle, .conduit-waypoint-handle, .wire-handle'
+    '.drag-handle, .node-drag-handle, .sim-drag-handle, .node-port, .waypoint-handle, .conduit-waypoint-handle, .wire-handle, .flow-spur'
   );
   handlesAndPorts.forEach((el) => el.remove());
   // Traffic beads are live-only: a picture draws the CSS capsule train instead (see trafficBeads.ts).

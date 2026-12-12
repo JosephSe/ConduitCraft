@@ -184,4 +184,47 @@ describe('layered (ELK) layout', () => {
     const again = await arrange(doc, { direction: 'TD' });
     assert.equal(again.moved, 0);
   });
+
+  it('places a decision and a step side by side in one top-to-bottom column', async () => {
+    const doc = createBlankDocument();
+    doc.diagramKind = 'flowchart';
+    doc.direction = 'TD';
+    doc.zones = [
+      { id: 'customer', number: '01', title: 'Customer', subtitle: '', x: 40, width: 520 },
+      { id: 'billing', number: '02', title: 'Billing', subtitle: '', x: 600, width: 360 },
+    ];
+    const ask = createNodeFromStencil('flow-step', 80, 80, 0);
+    const decide = createNodeFromStencil('flow-decision', 80, 280, 1);
+    const step = createNodeFromStencil('flow-step', 320, 280, 2);
+    const charge = createNodeFromStencil('flow-step', 640, 80, 3);
+    ask.id = 'ask';
+    decide.id = 'decide';
+    step.id = 'step';
+    charge.id = 'charge';
+    doc.nodes = [ask, decide, step, charge];
+    doc.edges = [createWireEdge('ask', 'decide'), createWireEdge('ask', 'step'), createWireEdge('ask', 'charge')];
+
+    const laneOf = (n: Node) => doc.zones.find((z) => n.x + n.width / 2 >= z.x && n.x + n.width / 2 < z.x + z.width)?.id;
+    await arrange(doc, { direction: 'TD' });
+    const at = new Map(doc.nodes.map((n) => [n.id, n]));
+    const decision = at.get('decide')!;
+    const beside = at.get('step')!;
+    assert.equal(decision.height, 104);
+    assert.equal(beside.height, 72);
+    assert.equal(laneOf(decision), 'customer');
+    assert.equal(laneOf(beside), 'customer');
+    assert.equal(laneOf(at.get('charge')!), 'billing');
+    assert.ok(
+      decision.y < beside.y + beside.height && beside.y < decision.y + decision.height,
+      'the shorter step shares the decision’s row',
+    );
+    assert.equal(overlap(decision, beside), false);
+    for (const n of doc.nodes) {
+      const lane = doc.zones.find((z) => z.id === laneOf(n))!;
+      assert.ok(n.x >= lane.x && n.x + n.width <= lane.x + lane.width, `${n.id} sits inside ${lane.title}`);
+    }
+
+    const again = await arrange(doc, { direction: 'TD' });
+    assert.equal(again.moved, 0);
+  });
 });

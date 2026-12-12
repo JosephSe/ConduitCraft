@@ -182,23 +182,43 @@ function packColumnsDown(
   sizes: Map<string, { width: number; height: number }>,
   nodeGap: number,
 ): NonNullable<ElkPlan['zones']> {
-  const rows = new Map<string, Array<{ id: string; elkX: number }>>();
+  const byZone = new Map<number, Array<{ id: string; elkX: number; y: number; height: number }>>();
   for (const node of placed) {
     const at = positions.get(node.id);
     const index = zoneOf.get(node.id);
     if (!at || index === undefined) continue;
-    const key = `${index}|${at.y}`;
-    const row = rows.get(key) ?? [];
-    row.push({ id: node.id, elkX: node.x ?? 0 });
-    rows.set(key, row);
+    const column = byZone.get(index) ?? [];
+    column.push({ id: node.id, elkX: node.x ?? 0, y: at.y, height: at.height });
+    byZone.set(index, column);
   }
 
+  // A decision and a step in one layer do not share a y: ELK centres the shorter one. They still
+  // overlap vertically, so they belong in one row instead of both being centred on the same x.
+  const rows: Array<{ index: number; items: Array<{ id: string; elkX: number }> }> = [];
   const widthOf = new Map<number, number>();
-  for (const [key, row] of rows) {
-    const index = Number(key.slice(0, key.indexOf('|')));
-    row.sort((a, b) => a.elkX - b.elkX || a.id.localeCompare(b.id));
-    const span = row.reduce((sum, item) => sum + (sizes.get(item.id)?.width ?? 0), 0) + Math.max(0, row.length - 1) * nodeGap;
-    widthOf.set(index, Math.max(widthOf.get(index) ?? 0, span));
+  for (const [index, column] of byZone) {
+    column.sort((a, b) => a.y - b.y || a.elkX - b.elkX || a.id.localeCompare(b.id));
+    let group: typeof column = [];
+    let bottom = 0;
+    const close = () => {
+      if (group.length === 0) return;
+      group.sort((a, b) => a.elkX - b.elkX || a.id.localeCompare(b.id));
+      const span = group.reduce((sum, item) => sum + (sizes.get(item.id)?.width ?? 0), 0) + Math.max(0, group.length - 1) * nodeGap;
+      widthOf.set(index, Math.max(widthOf.get(index) ?? 0, span));
+      rows.push({ index, items: group });
+      group = [];
+    };
+    for (const node of column) {
+      if (group.length > 0 && node.y < bottom) {
+        group.push(node);
+        bottom = Math.max(bottom, node.y + node.height);
+      } else {
+        close();
+        group = [node];
+        bottom = node.y + node.height;
+      }
+    }
+    close();
   }
 
   const zonePlan: NonNullable<ElkPlan['zones']> = new Map();
@@ -213,13 +233,13 @@ function packColumnsDown(
     previousRight = x + width;
   });
 
-  for (const [key, row] of rows) {
-    const index = Number(key.slice(0, key.indexOf('|')));
-    const zone = zonePlan.get(zones[index]?.id ?? '');
+  for (const row of rows) {
+    const zone = zonePlan.get(zones[row.index]?.id ?? '');
     if (!zone) continue;
-    const span = row.reduce((sum, item) => sum + (sizes.get(item.id)?.width ?? 0), 0) + Math.max(0, row.length - 1) * nodeGap;
+    const span =
+      row.items.reduce((sum, item) => sum + (sizes.get(item.id)?.width ?? 0), 0) + Math.max(0, row.items.length - 1) * nodeGap;
     let cursor = zone.x + (zone.width - span) / 2;
-    for (const item of row) {
+    for (const item of row.items) {
       const at = positions.get(item.id);
       if (!at) continue;
       at.x = snap(cursor);

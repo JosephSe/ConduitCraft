@@ -381,6 +381,29 @@ describe('quickBuild flowchart grammar', () => {
     assert.equal(edge.targetPort, 'left');
   });
 
+  it('keeps a hyphen inside a step or decision name', () => {
+    const doc = createBlankDocument();
+    doc.diagramKind = 'flowchart';
+    const plan = planBuild('Pre-check -Yes-> Charge card, Two-factor? -No-> (Retry)', doc, WORDS);
+    const byTitle = new Map(plan.nodes.map((n) => [n.title, n]));
+    assert.equal(byTitle.has('Pre'), false);
+    assert.equal(byTitle.get('Pre-check')?.stencilId, 'flow-step');
+    assert.equal(byTitle.get('Two-factor?')?.stencilId, 'flow-decision');
+    assert.equal(byTitle.get('Retry')?.stencilId, 'flow-terminal');
+    const yes = plan.wires.find((w) => w.label === 'Yes');
+    assert.equal(yes?.from, 'pre-check');
+    assert.equal(yes?.to, 'charge card');
+    assert.equal(yes?.tone, 'emerald');
+    assert.equal(yes?.sourcePort, 'bottom');
+    assert.equal(yes?.targetPort, 'top');
+    const no = plan.wires.find((w) => w.label === 'No');
+    assert.equal(no?.from, 'two-factor?');
+    assert.equal(no?.to, 'retry');
+    assert.equal(no?.tone, 'rose');
+    assert.equal(no?.sourcePort, 'right');
+    assert.equal(no?.targetPort, 'left');
+  });
+
   it('labels the first decision branch Yes and a perpendicular one No', () => {
     assert.deepEqual(decisionBranch([], 'down'), { label: 'Yes', tone: 'emerald' });
     assert.deepEqual(decisionBranch([{ label: 'Yes', sourcePort: 'bottom' }], 'right'), { label: 'No', tone: 'rose' });
