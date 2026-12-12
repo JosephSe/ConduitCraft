@@ -92,6 +92,13 @@ function renderNodeBadges(node: DiagramNode, options?: StandaloneHtmlOptions): s
   const target = node.child ? options?.levels?.childKey(node.id) : undefined;
   if (target !== undefined) {
     html += `<button type="button" class="node-level-badge" data-ccgo="${escapeHtml(target)}" aria-label="Open ${escapeHtml(node.title)} as a level">⤵ ${node.child!.nodes.length}</button>`;
+  } else if (node.linkTarget && (node.linkTarget.pageId || node.linkTarget.nodeId)) {
+    const tab = node.linkTarget.pageId ? options?.pages?.tabs.find((item) => item.id === node.linkTarget?.pageId) : undefined;
+    const go = tab ? ` data-ccgo="${escapeHtml(tab.key)}"` : '';
+    const focus = node.linkTarget.nodeId ? ` data-ccnode="${escapeHtml(node.linkTarget.nodeId)}"` : '';
+    if (go || focus) {
+      html += `<button type="button" class="node-level-badge" data-has-child="true"${go}${focus} aria-label="Open the subflow linked from ${escapeHtml(node.title)}">↗</button>`;
+    }
   }
   if (node.status) {
     const label = node.status === 'at-risk' ? 'At Risk' : node.status.charAt(0).toUpperCase() + node.status.slice(1);
@@ -185,7 +192,7 @@ export interface StandaloneHtmlOptions {
     crumbs: Array<{ title: string; key: string }>;
   };
   /** Set when the file has several pages (D10): one tab per page, each naming the page key that opens it. */
-  pages?: { tabs: Array<{ title: string; key: string }>; current: number };
+  pages?: { tabs: Array<{ title: string; key: string; id?: string }>; current: number };
   /**
    * `@font-face` rules with the font files inline, so the page shows the studio's type without fetching anything.
    * The studio passes them; without them the page uses the reader's system fonts.
@@ -436,6 +443,8 @@ export function generateStandaloneHtml(doc: DiagramDocument, options?: Standalon
       owner: string;
       tags: string[];
       links: Array<{ label: string; url: string; kind?: string }>;
+      shape: string;
+      ask: boolean;
     }
   > = {};
 
@@ -455,6 +464,8 @@ export function generateStandaloneHtml(doc: DiagramDocument, options?: Standalon
       tags: n.tags ?? [],
       // Checked again here so a link that slipped past import still cannot reach the page.
       links: normalizeLinks(n.links),
+      shape: n.shape ?? 'card',
+      ask: n.title.trim().endsWith('?'),
     };
   }
 
@@ -462,6 +473,7 @@ export function generateStandaloneHtml(doc: DiagramDocument, options?: Standalon
     overviewSummary: doc.overviewSummary,
     nodes: runtimeNodes,
     nodeShortLabels: Object.fromEntries(doc.nodes.map((n) => [n.id, n.title])),
+    wires: doc.edges.map((edge) => ({ id: edge.id, from: edge.from, to: edge.to, label: edge.label })),
     simulations,
     initialSelection: options?.initialSelection,
   };
@@ -1171,7 +1183,95 @@ ${colorSchemeBoot}
         }
       }
 
+      let walk = null;
+      let choiceHost = null;
+      function isFlowPage() { return document.documentElement.dataset.diagramKind === 'flowchart'; }
+      function wireOf(id) { return (DATA.wires || []).filter((w) => w.from === id); }
+      function isAsk(id) {
+        const n = DATA.nodes[id];
+        return !!n && (n.shape === 'diamond' || n.ask);
+      }
+      function walkStart() {
+        const ids = Object.keys(DATA.nodes);
+        const short = DATA.nodeShortLabels || {};
+        const named = ids.find((id) => /\\b(start|begin)\\b/i.test(short[id] || '') && (DATA.nodes[id].shape === 'pill' || DATA.nodes[id].shape === 'circle'));
+        if (named) return named;
+        const into = new Set((DATA.wires || []).map((w) => w.to));
+        return ids.find((id) => !into.has(id)) || ids[0] || '';
+      }
+      function clearWalkMarks() {
+        if (choiceHost) choiceHost.replaceChildren();
+        for (const el of document.querySelectorAll('[data-walk]')) delete el.dataset.walk;
+      }
+      function paintWalk() {
+        if (!walk) return;
+        const litN = new Set(walk.path);
+        const litE = new Set(walk.edges);
+        const cur = walk.path[walk.path.length - 1];
+        const open = wireOf(cur);
+        const choosing = isAsk(cur) || open.length > 1;
+        const choiceE = new Set(choosing ? open.map((w) => w.id) : []);
+        const choiceN = new Set(choosing ? open.map((w) => w.to) : []);
+        for (const b of nodeButtons) {
+          const id = b.dataset.node;
+          b.dataset.walk = litN.has(id) ? 'lit' : choiceN.has(id) ? 'choice' : 'dim';
+        }
+        for (const g of document.querySelectorAll('[data-edge]')) {
+          const id = g.dataset.edge;
+          g.dataset.walk = litE.has(id) ? 'lit' : choiceE.has(id) ? 'choice' : 'dim';
+        }
+        if (!choiceHost) {
+          choiceHost = document.createElement('div');
+          choiceHost.id = 'walk-choices';
+          document.getElementById('stage-world').appendChild(choiceHost);
+        }
+        choiceHost.replaceChildren();
+        if (choosing) open.forEach((w, i) => {
+          const n = DATA.nodes[w.to];
+          if (!n) return;
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'walk-choice';
+          b.textContent = w.label || ('Branch ' + (i + 1));
+          b.setAttribute('aria-keyshortcuts', String(i + 1));
+          b.style.left = n.center[0] + 'px';
+          b.style.top = (n.center[1] - 36) + 'px';
+          b.addEventListener('click', () => takeWire(w));
+          choiceHost.appendChild(b);
+        });
+        const n = DATA.nodes[cur];
+        presBar.hidden = false;
+        presCaption.hidden = false;
+        presPill.textContent = DATA.nodeShortLabels[cur] || cur;
+        presBadge.textContent = choosing ? 'Choose' : 'Walk';
+        presStep.textContent = 'Step ' + walk.path.length;
+        presTitle.textContent = DATA.nodeShortLabels[cur] || cur;
+        presSubtitle.textContent = open.length === 0 ? 'End of this path' : (choosing ? 'Pick a branch, or press 1 or 2' : 'Next follows the line');
+        presBody.textContent = (n && n.summary) || '';
+        selectNode(cur);
+        const r = viewport.getBoundingClientRect();
+        scale = 1.05;
+        panX = Math.round((r.width / 2) - n.center[0] * scale);
+        panY = Math.round((r.height / 2) - n.center[1] * scale - 40);
+        applyTransform();
+      }
+      function takeWire(w) {
+        walk.path.push(w.to);
+        walk.edges.push(w.id);
+        paintWalk();
+      }
+      function enterWalk() {
+        const id = walkStart();
+        if (!id) return;
+        walk = { path: [id], edges: [] };
+        presActive = true;
+        document.body.dataset.presenting = 'true';
+        if (btnPresPlay) btnPresPlay.hidden = true;
+        paintWalk();
+      }
+
       function enterPresentation(idx) {
+        if (isFlowPage()) { enterWalk(); return; }
         presActive = true;
         document.body.dataset.presenting = 'true';
         presIndex = idx || 0;
@@ -1180,6 +1280,9 @@ ${colorSchemeBoot}
 
       function exitPresentation() {
         presActive = false;
+        walk = null;
+        clearWalkMarks();
+        if (btnPresPlay) btnPresPlay.hidden = false;
         delete document.body.dataset.presenting;
         presBar.hidden = true;
         presCaption.hidden = true;
@@ -1189,12 +1292,22 @@ ${colorSchemeBoot}
 
       function presNext() {
         if (!presActive) return;
+        if (walk) {
+          const cur = walk.path[walk.path.length - 1];
+          const open = wireOf(cur);
+          if (!isAsk(cur) && open.length === 1) takeWire(open[0]);
+          return;
+        }
         presIndex = (tourNodes.length === 0) ? 0 : (presIndex + 1) % (tourNodes.length + 1);
         updatePresUi();
       }
 
       function presPrev() {
         if (!presActive) return;
+        if (walk) {
+          if (walk.path.length > 1) { walk.path.pop(); walk.edges.pop(); paintWalk(); }
+          return;
+        }
         presIndex = (tourNodes.length === 0) ? 0 : (presIndex - 1 + tourNodes.length + 1) % (tourNodes.length + 1);
         updatePresUi();
       }
@@ -1227,9 +1340,20 @@ ${colorSchemeBoot}
       window.addEventListener('keydown', (e) => {
         if (presActive) {
           if (e.key === 'Escape' || e.key.toLowerCase() === 'p') { e.preventDefault(); exitPresentation(); return; }
+          if (walk && e.key >= '1' && e.key <= '9') {
+            const open = wireOf(walk.path[walk.path.length - 1]);
+            const picked = open[Number(e.key) - 1];
+            if (picked) { e.preventDefault(); takeWire(picked); }
+            return;
+          }
           if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); presNext(); return; }
           if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); presPrev(); return; }
-          if (e.key === 'Home') { e.preventDefault(); presIndex = 0; updatePresUi(); return; }
+          if (e.key === 'Home') {
+            e.preventDefault();
+            if (walk) { walk.path = walk.path.slice(0, 1); walk.edges = []; paintWalk(); }
+            else { presIndex = 0; updatePresUi(); }
+            return;
+          }
         } else if (e.key.toLowerCase() === 'p' && !e.metaKey && !e.ctrlKey) {
           const activeTag = (document.activeElement || {}).tagName;
           if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
@@ -1240,7 +1364,16 @@ ${colorSchemeBoot}
 
       window.conduitBindColorScheme(document.querySelector('meta[name="color-scheme"]'));
 
-      if (DATA.initialSelection && DATA.initialSelection.type === 'multi') {
+      document.addEventListener('click', (e) => {
+        const b = e.target.closest && e.target.closest('[data-ccnode]');
+        if (!b || b.hasAttribute('data-ccgo')) return;
+        const id = b.getAttribute('data-ccnode');
+        if (id && DATA.nodes[id]) selectNode(id);
+      }, true);
+      if (window.__ccFocus && DATA.nodes[window.__ccFocus]) {
+        selectNode(window.__ccFocus);
+        delete window.__ccFocus;
+      } else if (DATA.initialSelection && DATA.initialSelection.type === 'multi') {
         applyMultiSelection(DATA.initialSelection);
       } else {
         const firstId = Object.keys(DATA.nodes)[0];
@@ -1263,6 +1396,8 @@ const LEVEL_NAV_SCRIPT = `<script>
       var pages = window.__ccLevels;
       if (!b || !pages) return;
       e.stopPropagation();
+      var focus = b.getAttribute('data-ccnode');
+      if (focus) window.__ccFocus = focus;
       var html = pages[Number(b.getAttribute('data-ccgo'))];
       if (typeof html !== 'string') return;
       document.open();
@@ -1292,7 +1427,7 @@ export function generateStandaloneHtmlWithLevels(doc: DiagramDocument, options?:
   const slot = (page: number, path: string[]) => `${page}|${path.join('\u0000')}`;
   const indexOf = new Map(entries.map((e, i) => [slot(e.page, e.path), i]));
   const key = (page: number, path: string[]) => String(indexOf.get(slot(page, path)) ?? 0);
-  const tabs = pages.map((p) => ({ title: p.title, key: key(p.index, []) }));
+  const tabs = pages.map((p) => ({ title: p.title, key: key(p.index, []), id: p.id }));
   const html = entries.map((e, i) =>
     generateStandaloneHtml(viewOfLevel(e.pageDoc, e.path), {
       initialSelection: i === 0 ? options?.initialSelection : undefined,

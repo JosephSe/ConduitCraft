@@ -280,6 +280,11 @@ export interface DiagramNode {
   source?: NodeSource;
   /** The diagram inside this component, opened as a level (F-03). Absent means the component is a leaf. */
   child?: LevelContent;
+  /**
+   * Where a flowchart Subflow opens. A page, a step on that page, or both.
+   * Absent means the card does not jump anywhere.
+   */
+  linkTarget?: { pageId?: string; nodeId?: string };
 }
 
 /** One level's content: a sub-document without the document-level fields (F-03). */

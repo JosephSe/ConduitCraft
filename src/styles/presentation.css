@@ -83,6 +83,24 @@ body[data-presenting="true"] .hud-search-card {
   color: var(--cc-rose);
 }
 
+/* Flowchart walk: the taken path uses the line tone; a branch not taken fades. */
+[data-walk='dim'] { opacity: 0.22; }
+[data-walk='lit'] { --tl: var(--t, var(--node-accent, var(--cc-blue))); opacity: 1; }
+.arch-node[data-walk='lit'] { box-shadow: 0 0 0 3px var(--tl); }
+.conduit-group[data-walk='lit'] .conduit-rail { stroke: var(--tl); }
+.walk-choice {
+  position: absolute;
+  z-index: 40;
+  transform: translate(-50%, -120%);
+  border: 1px solid var(--cc-hair-2);
+  background: var(--cc-sheet);
+  color: var(--cc-ink);
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  font: 600 13px/1.2 var(--cc-font-map, sans-serif);
+  cursor: pointer;
+}
+
 /* Presentation Tour Caption Card */
 .presentation-caption {
   position: fixed;

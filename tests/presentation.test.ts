@@ -26,7 +26,8 @@ if (typeof (globalThis as any).window === 'undefined') {
 }
 
 const { buildTourSteps, PresentationManager } = await import('../src/studio/presentation.ts');
-import { createBlankDocument } from '../src/templates/presets.ts';
+const { app } = await import('../src/studio/state.ts');
+import { createBlankDocument, createNodeFromStencil, createWireEdge } from '../src/templates/presets.ts';
 import { generateStandaloneHtml } from '../src/exporter/standaloneHtml.ts';
 import { SHORTCUTS } from '../src/studio/commands.ts';
 import type { DiagramDocument } from '../src/types.ts';
@@ -188,6 +189,8 @@ describe('presentation mode and guided tour (P key)', () => {
       assert.ok(css.includes('.presentation-bar'), 'defines .presentation-bar');
       assert.ok(css.includes('.presentation-caption'), 'defines .presentation-caption');
       assert.ok(css.includes('@keyframes captionFadeIn'), 'defines caption fade-in animation');
+      assert.ok(css.includes('[data-walk='), 'dims the branches a walk does not take');
+      assert.ok(css.includes('--tl:'), 'lights the taken path with the line tone');
     }
   });
 
@@ -199,6 +202,58 @@ describe('presentation mode and guided tour (P key)', () => {
     assert.ok(html.includes('id="presentation-caption"'), 'includes presentation-caption markup');
     assert.ok(html.includes('enterPresentation'), 'includes presentation JS controller');
     assert.ok(html.includes('Distributed Event Bus'), 'embeds diagram title in tour');
+  });
+
+  it('walks a flowchart from the selected step and leaves the architecture tour alone', () => {
+    const start = createNodeFromStencil('flow-terminal', 80, 80, 0);
+    const ask = createNodeFromStencil('flow-decision', 320, 80, 1);
+    const done = createNodeFromStencil('flow-terminal', 560, 80, 2);
+    start.id = 'start';
+    start.title = 'Start';
+    ask.id = 'ask';
+    ask.title = 'Paid?';
+    done.id = 'done';
+    done.title = 'Done';
+    const doc = createBlankDocument();
+    doc.diagramKind = 'flowchart';
+    doc.nodes = [start, ask, done];
+    doc.edges = [
+      createWireEdge('start', 'ask', { id: 'to-ask' }),
+      createWireEdge('ask', 'done', { id: 'to-done', label: 'Yes' }),
+    ];
+    const previousDoc = app.doc;
+    const previousSelection = app.selection;
+    app.doc = doc;
+    app.selection = { type: 'node', id: 'ask' };
+    const manager = new PresentationManager();
+    try {
+      manager.enter(doc);
+      assert.equal(manager.isWalking, true);
+      assert.equal(manager.isPresenting, true);
+      assert.equal(manager.totalSteps, 0);
+      assert.equal(manager.toggleAutoPlay(), false);
+      manager.next();
+      manager.choose(0);
+      manager.prev();
+      manager.goTo(0);
+    } finally {
+      manager.exit();
+      app.selection = previousSelection;
+      app.doc = previousDoc;
+    }
+    assert.equal(manager.isWalking, false);
+    assert.equal(manager.isPresenting, false);
+
+    const tour = new PresentationManager();
+    tour.enter(sampleDoc);
+    assert.equal(tour.isWalking, false);
+    assert.equal(tour.totalSteps, 4);
+    tour.next();
+    tour.next();
+    tour.next();
+    tour.next();
+    assert.equal(tour.currentIndex, 0);
+    tour.exit();
   });
 
   it('registers P keyboard shortcut in shortcuts registry', () => {

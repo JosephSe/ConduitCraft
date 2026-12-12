@@ -1,8 +1,9 @@
 import type { Lens } from '../core/lens';
 import type { DiagramDocument, StreamTone } from '../types';
 import { type WorldRect, nodeRect, contentWorldBounds, frameRectInViewport } from './viewportFrame';
+import { branchChoices, outgoingEdges, walkStartId } from '../core/flowWalk';
 import { app, applyTransform, setSelection, fitToViewport } from './state';
-import { hudStatusTip, workspace, viewport } from './dom';
+import { hudStatusTip, nodesLayer, stageWorld, viewport, wiresGroup, workspace } from './dom';
 import { TOOL_TIPS } from './pointerTool';
 import { TONE_META } from '../shared/tones';
 import { renderUiIconMarkup } from '../ui/icons';
@@ -68,9 +69,19 @@ export class PresentationManager {
   private captionEl: HTMLElement | null = null;
   /** Lens to put back on exit, when entering the tour left Design. */
   private returnLens: Lens | null = null;
+  /** Flowchart Present walks one path and asks at each decision. Architecture keeps the tour. */
+  private walking = false;
+  private walkPath: string[] = [];
+  private walkEdges: string[] = [];
+  private walkWatch: MutationObserver | null = null;
+  private choiceHost: HTMLElement | null = null;
 
   public get isPresenting(): boolean {
     return this.active;
+  }
+
+  public get isWalking(): boolean {
+    return this.walking;
   }
 
   public get currentIndex(): number {
@@ -93,11 +104,23 @@ export class PresentationManager {
    * Start presentation mode for the current document.
    */
   public enter(doc: DiagramDocument, startIndex = 0): void {
-    this.steps = buildTourSteps(doc);
-    if (this.steps.length === 0) return;
+    if (doc.diagramKind === 'flowchart') {
+      const selected = app.selection.type === 'node' ? app.selection.id : undefined;
+      const start = walkStartId(doc, selected);
+      if (!start) return;
+      this.walking = true;
+      this.walkPath = [start];
+      this.walkEdges = [];
+      this.steps = [];
+      this.currentStepIndex = 0;
+    } else {
+      this.walking = false;
+      this.steps = buildTourSteps(doc);
+      if (this.steps.length === 0) return;
+      this.currentStepIndex = Math.max(0, Math.min(startIndex, this.steps.length - 1));
+    }
 
     this.active = true;
-    this.currentStepIndex = Math.max(0, Math.min(startIndex, this.steps.length - 1));
 
     if (typeof document !== 'undefined' && document.body) {
       if (document.body.dataset) {
@@ -126,7 +149,8 @@ export class PresentationManager {
 
       this.ensureUiElements();
       this.updateUi();
-      this.applyStepCamera(this.currentStepIndex, false);
+      if (!this.walking) this.applyStepCamera(this.currentStepIndex, false);
+      else this.armWalkWatch();
     }
   }
 
@@ -137,6 +161,7 @@ export class PresentationManager {
     if (!this.active) return;
     this.stopAutoPlay();
     this.active = false;
+    this.clearWalk();
 
     if (typeof document !== 'undefined') {
       if (document.body?.dataset) {
@@ -184,7 +209,159 @@ export class PresentationManager {
     if (!this.active) this.enter(doc);
   }
 
+  /** Pick a branch by its place in the list. Keyboard 1 is index 0. */
+  public choose(index: number): void {
+    if (!this.walking) return;
+    const current = this.walkPath[this.walkPath.length - 1];
+    if (!current) return;
+    const choice = branchChoices(app.doc, current)[index];
+    if (!choice) return;
+    this.walkPath.push(choice.to);
+    this.walkEdges.push(choice.edgeId);
+    this.updateUi();
+  }
+
+  private advanceWalk(): void {
+    const current = this.walkPath[this.walkPath.length - 1];
+    if (!current) return;
+    if (branchChoices(app.doc, current).length > 0) return;
+    const outs = outgoingEdges(app.doc, current);
+    if (outs.length !== 1) return;
+    this.walkPath.push(outs[0].to);
+    this.walkEdges.push(outs[0].id);
+    this.updateUi();
+  }
+
+  private backWalk(): void {
+    if (this.walkPath.length <= 1) return;
+    this.walkPath.pop();
+    this.walkEdges.pop();
+    this.updateUi();
+  }
+
+  private clearWalk(): void {
+    this.walking = false;
+    this.walkPath = [];
+    this.walkEdges = [];
+    this.walkWatch?.disconnect();
+    this.walkWatch = null;
+    this.choiceHost?.remove();
+    this.choiceHost = null;
+    if (typeof document === 'undefined' || !document.querySelectorAll) return;
+    for (const el of document.querySelectorAll<HTMLElement>('[data-walk]')) delete el.dataset.walk;
+  }
+
+  private armWalkWatch(): void {
+    if (this.walkWatch || typeof MutationObserver === 'undefined') return;
+    const roots = [nodesLayer, wiresGroup].filter((el): el is NonNullable<typeof el> => Boolean(el));
+    if (roots.length === 0) return;
+    this.walkWatch = new MutationObserver(() => {
+      if (this.walking) this.paintWalk();
+    });
+    for (const root of roots) this.walkWatch.observe(root, { childList: true });
+  }
+
+  private updateWalkUi(): void {
+    if (!this.barEl || !this.captionEl) return;
+    this.barEl.hidden = false;
+    this.captionEl.hidden = false;
+    const play = this.barEl.querySelector?.('#btn-pres-play');
+    if (typeof HTMLElement !== 'undefined' && play instanceof HTMLElement) play.hidden = true;
+    const current = this.walkPath[this.walkPath.length - 1];
+    const node = current ? app.doc.nodes.find((item) => item.id === current) : undefined;
+    const choices = current ? branchChoices(app.doc, current) : [];
+    const outs = current ? outgoingEdges(app.doc, current) : [];
+    const pill = this.barEl.querySelector?.('#pres-pill-info');
+    if (pill) pill.textContent = node?.title || 'Walk';
+    const badge = this.captionEl.querySelector?.('#pres-caption-badge');
+    const stepCount = this.captionEl.querySelector?.('#pres-caption-step');
+    const title = this.captionEl.querySelector?.('#pres-caption-title');
+    const subtitle = this.captionEl.querySelector?.('#pres-caption-subtitle');
+    const body = this.captionEl.querySelector?.('#pres-caption-body');
+    if (badge) badge.textContent = choices.length > 0 ? 'Choose' : 'Walk';
+    if (stepCount) stepCount.textContent = `Step ${this.walkPath.length}`;
+    if (title) title.textContent = node?.title || '';
+    if (subtitle) {
+      subtitle.textContent =
+        choices.length > 0 ? 'Pick a branch, or press 1 or 2' : outs.length === 0 ? 'End of this path' : 'Next follows the line';
+    }
+    if (body) body.textContent = node?.summary || node?.subtitle || '';
+    if (current) this.focusNode(current);
+    this.paintWalk();
+  }
+
+  private focusNode(nodeId: string): void {
+    const node = app.doc.nodes.find((item) => item.id === nodeId);
+    if (!node) return;
+    setSelection({ type: 'node', id: nodeId });
+    if (typeof window === 'undefined' || !viewport?.getBoundingClientRect) return;
+    const rect = viewport.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    const bounds = nodeRect(node);
+    const padX = 160;
+    const padY = 200;
+    const availW = Math.max(32, rect.width - padX);
+    const availH = Math.max(32, rect.height - padY);
+    const scale = Math.min(1.4, Math.max(0.7, Math.min(availW / bounds.width, availH / bounds.height)));
+    const panX = (rect.width - bounds.width * scale) / 2 - bounds.x * scale;
+    const panY = (rect.height - bounds.height * scale) / 2 - bounds.y * scale - 40;
+    this.tweenCamera(panX, panY, scale);
+  }
+
+  private paintWalk(): void {
+    if (!this.walking || typeof document === 'undefined' || !document.querySelectorAll) return;
+    const litNodes = new Set(this.walkPath);
+    const litEdges = new Set(this.walkEdges);
+    const current = this.walkPath[this.walkPath.length - 1];
+    const choices = current ? branchChoices(app.doc, current) : [];
+    const choiceEdges = new Set(choices.map((choice) => choice.edgeId));
+    const choiceNodes = new Set(choices.map((choice) => choice.to));
+    const mark = (el: HTMLElement, id: string | undefined, lit: Set<string>, open: Set<string>): void => {
+      if (!id) return;
+      el.dataset.walk = lit.has(id) ? 'lit' : open.has(id) ? 'choice' : 'dim';
+    };
+    for (const el of document.querySelectorAll<HTMLElement>('.arch-node')) {
+      mark(el, el.dataset.nodeId || el.dataset.node, litNodes, choiceNodes);
+    }
+    for (const el of document.querySelectorAll<HTMLElement>('.conduit-group, .conduit-badge-hit')) {
+      mark(el, el.dataset.edgeId || el.dataset.edge, litEdges, choiceEdges);
+    }
+    this.placeChoices(choices);
+  }
+
+  private placeChoices(choices: { edgeId: string; to: string; label: string }[]): void {
+    if (!stageWorld) return;
+    if (!this.choiceHost) {
+      const host = document.createElement('div');
+      host.id = 'walk-choices';
+      stageWorld.appendChild(host);
+      this.choiceHost = host;
+    }
+    this.choiceHost.replaceChildren();
+    choices.forEach((choice, index) => {
+      const node = app.doc.nodes.find((item) => item.id === choice.to);
+      if (!node) return;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'walk-choice';
+      button.textContent = choice.label;
+      button.setAttribute('aria-keyshortcuts', String(index + 1));
+      button.style.left = `${node.x + node.width / 2}px`;
+      button.style.top = `${node.y}px`;
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.choose(index);
+      });
+      this.choiceHost?.appendChild(button);
+    });
+  }
+
   public next(): void {
+    if (this.walking) {
+      this.advanceWalk();
+      return;
+    }
     if (!this.active || this.steps.length === 0) return;
     this.currentStepIndex = (this.currentStepIndex + 1) % this.steps.length;
     this.updateUi();
@@ -192,6 +369,10 @@ export class PresentationManager {
   }
 
   public prev(): void {
+    if (this.walking) {
+      this.backWalk();
+      return;
+    }
     if (!this.active || this.steps.length === 0) return;
     this.currentStepIndex = (this.currentStepIndex - 1 + this.steps.length) % this.steps.length;
     this.updateUi();
@@ -199,6 +380,14 @@ export class PresentationManager {
   }
 
   public goTo(index: number): void {
+    if (this.walking) {
+      if (index <= 0 && this.walkPath.length > 1) {
+        this.walkPath = this.walkPath.slice(0, 1);
+        this.walkEdges = [];
+        this.updateUi();
+      }
+      return;
+    }
     if (!this.active || this.steps.length === 0) return;
     this.currentStepIndex = Math.max(0, Math.min(index, this.steps.length - 1));
     this.updateUi();
@@ -206,6 +395,7 @@ export class PresentationManager {
   }
 
   public toggleAutoPlay(): boolean {
+    if (this.walking) return false;
     if (this.isAutoPlaying) {
       this.stopAutoPlay();
       return false;
@@ -413,9 +603,15 @@ export class PresentationManager {
   }
 
   private updateUi(): void {
+    if (this.walking) {
+      this.updateWalkUi();
+      return;
+    }
     if (!this.barEl || !this.captionEl) return;
     this.barEl.hidden = false;
     this.captionEl.hidden = false;
+    const play = this.barEl.querySelector ? this.barEl.querySelector('#btn-pres-play') : null;
+    if (typeof HTMLElement !== 'undefined' && play instanceof HTMLElement) play.hidden = false;
 
     const step = this.currentStep;
     if (!step) return;
@@ -487,6 +683,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
       action();
     };
     if (e.key === 'Escape' || (e.key.toLowerCase() === 'p' && !e.metaKey && !e.ctrlKey)) handled(() => presentationManager.exit());
+    else if (presentationManager.isWalking && e.key >= '1' && e.key <= '9') handled(() => presentationManager.choose(Number(e.key) - 1));
     else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') handled(() => presentationManager.next());
     else if (e.key === 'ArrowLeft' || e.key === 'PageUp') handled(() => presentationManager.prev());
     else if (e.key === 'Home') handled(() => presentationManager.goTo(0));

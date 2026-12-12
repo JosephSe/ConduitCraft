@@ -37,6 +37,7 @@ export const APP_MENU_ITEMS: ReadonlyArray<{ id: string; label: string } | typeo
   { id: 'open-matrix', label: 'Specification Matrix' },
   { id: 'open-snapshots', label: 'Snapshots' },
   { id: 'mode-presentation', label: 'Presentation' },
+  { id: 'check-flow', label: 'Check flowchart' },
   MENU_SEPARATOR,
   { id: 'open-settings', label: 'Preferences' },
   { id: 'open-shortcuts', label: 'Keyboard Shortcuts' },

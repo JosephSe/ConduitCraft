@@ -108,6 +108,12 @@ export function materializeClip(
     idMap.set(n.id, copy.id);
     return copy;
   });
+  // A subflow that was copied with its target keeps pointing at the copy, not the original.
+  for (const copy of nodes) {
+    const targetId = copy.linkTarget?.nodeId;
+    const mapped = targetId ? idMap.get(targetId) : undefined;
+    if (mapped && copy.linkTarget) copy.linkTarget = { ...copy.linkTarget, nodeId: mapped };
+  }
   const edges = clip.edges.flatMap((e) => {
     const from = idMap.get(e.from);
     const to = idMap.get(e.to);

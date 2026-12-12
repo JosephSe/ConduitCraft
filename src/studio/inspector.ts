@@ -24,8 +24,10 @@ import {
 import {
   app,
   beginHistoryGesture,
+  currentPageId,
   endHistoryGesture,
   fitToViewport,
+  fullDocument,
   pushHistory,
   mutateWithHistory,
   setSelection,
@@ -104,6 +106,7 @@ import { normalizeBudgetMs } from '../core/insights';
 import { setShape } from '../core/appearance';
 import { branchPorts } from '../core/flowBranch';
 import { FLOWCHART_SHAPE_LABELS, FLOWCHART_SHAPES } from '../core/diagramKind';
+import { contentOfPage, pageList } from '../core/pages';
 import { NODE_SHAPE_LABELS, NODE_SHAPES, nodeShapeFrame, sanitizeIconImage } from '../core/nodeStyle';
 import { TONE_CSS, TONE_META } from '../shared/tones';
 import { findStencil } from '../templates/presets';
@@ -1207,6 +1210,7 @@ function paintFlowchartNode(form: HTMLElement, node: DiagramNode): void {
       }),
     ),
   );
+  if ((node.shape ?? 'rounded') === 'card') body.appendChild(subflowTargetField(node));
   form.append(
     makeCardHeader({
       art: renderCutoutMarkup({ kind: node.kind, shape: node.shape, width: node.width, height: node.height }),
@@ -1216,6 +1220,75 @@ function paintFlowchartNode(form: HTMLElement, node: DiagramNode): void {
     }),
     body,
   );
+}
+
+/** Page and step a Subflow card opens. Stored only when the author picks somewhere. */
+function subflowTargetField(node: DiagramNode): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'prop-field prop-field--block';
+  const label = document.createElement('span');
+  label.className = 'field-label';
+  label.textContent = 'Opens';
+  const pages = pageList(fullDocument());
+  const pageSelect = document.createElement('select');
+  pageSelect.className = 'field';
+  pageSelect.id = 'prop-subflow-page';
+  const currentId = node.linkTarget?.pageId || currentPageId();
+  for (const page of pages) {
+    const opt = document.createElement('option');
+    opt.value = page.id;
+    opt.textContent = page.title;
+    opt.selected = page.id === currentId;
+    pageSelect.appendChild(opt);
+  }
+  const nodeSelect = document.createElement('select');
+  nodeSelect.className = 'field';
+  nodeSelect.id = 'prop-subflow-node';
+  const fillNodes = (): void => {
+    const page = pages.find((item) => item.id === pageSelect.value) ?? pages[0];
+    const content = page ? contentOfPage(fullDocument(), page.index) : null;
+    const chosen = node.linkTarget?.nodeId ?? '';
+    nodeSelect.replaceChildren();
+    const empty = document.createElement('option');
+    empty.value = '';
+    empty.textContent = 'The page';
+    nodeSelect.appendChild(empty);
+    for (const item of content?.nodes ?? []) {
+      if (page?.index === app.pageIndex && item.id === node.id) continue;
+      const opt = document.createElement('option');
+      opt.value = item.id;
+      opt.textContent = item.title || item.id;
+      opt.selected = item.id === chosen;
+      nodeSelect.appendChild(opt);
+    }
+  };
+  const write = (): void => {
+    const pageId = pageSelect.value;
+    const nodeId = nodeSelect.value;
+    const next = {
+      ...(pageId ? { pageId } : {}),
+      ...(nodeId ? { nodeId } : {}),
+    };
+    const same =
+      (node.linkTarget?.pageId ?? '') === (next.pageId ?? '') &&
+      (node.linkTarget?.nodeId ?? '') === (next.nodeId ?? '');
+    if (same) return;
+    pushHistory();
+    if (!next.pageId && !next.nodeId) delete node.linkTarget;
+    else node.linkTarget = next;
+    renderAll(true);
+  };
+  fillNodes();
+  pageSelect.addEventListener('change', () => {
+    fillNodes();
+    write();
+  });
+  nodeSelect.addEventListener('change', write);
+  const row = document.createElement('div');
+  row.className = 'prop-field prop-field--block';
+  row.append(wrapSelect(pageSelect), wrapSelect(nodeSelect));
+  wrap.append(label, row);
+  return wrap;
 }
 
 function makeBranchChips(edge: DiagramEdge): HTMLElement {

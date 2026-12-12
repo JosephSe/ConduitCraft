@@ -1985,6 +1985,7 @@ function buildFrontmatter(doc: DiagramDocument, shell: boolean, depth = 0): Reco
         : {}),
       ...(n.limiter ? { limiter: n.limiter } : {}),
       ...(n.schedule ? { schedule: n.schedule } : {}),
+      ...(n.linkTarget ? { linkTarget: n.linkTarget } : {}),
       ...(n.child && depth < MAX_CHILD_DEPTH
         ? { children: buildFrontmatter(asLevelDocument(doc, n.child), false, depth + 1) }
         : {}),

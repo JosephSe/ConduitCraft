@@ -17,7 +17,8 @@ const budgets = [
   // Lowered from 510 kB: the properties panel loads as boot paints, not before it (about 64 kB less).
   // Lowered from 446 kB: stagePicture, diagramSvg, describe, and template SVG previews now load on demand (about 37 kB less).
   // Raised from 410 kB for flowchart pages: the kind on the shell, dock favourites, and compact plate sizing (about 4.3 kB).
-  { pattern: /^index-.*\.js$/, maxBytes: 416 * 1024, label: 'entry JS' },
+  // Raised from 416 kB for the flowchart check command and the subflow badge (about 1.1 kB).
+  { pattern: /^index-.*\.js$/, maxBytes: 418 * 1024, label: 'entry JS' },
   // Raised from 130 kB for the floating properties card (inspector card, Steps 1–3), after reclaiming 0.9 kB of dead CSS (D3).
   // Raised from 133 kB for panel hiding and the canvas edge (about 1 kB).
   // Raised from 135 kB to 138 kB for REDESIGN_PLAN_V4.md (GR1 checkpoint during MP; returns to 133 kB at RL1).
@@ -29,7 +30,8 @@ const budgets = [
 const lazyBudgets = [
   // Raised from 100 kB for callouts in the standalone HTML, with their tail lined up (owner's choice).
   // Raised from 101 kB for flowchart plates in the exported HTML (compact CSS and the diamond mark, about 1.2 kB).
-  { pattern: /^standaloneHtml-.*\.js$/, maxBytes: 103 * 1024, label: 'HTML export chunk' },
+  // Raised from 103 kB for the flowchart walk in the exported page (about 5.5 kB).
+  { pattern: /^standaloneHtml-.*\.js$/, maxBytes: 109 * 1024, label: 'HTML export chunk' },
   // The properties panel: every form for every kind of selection. Fetched as boot paints the canvas.
   { pattern: /^inspector-.*\.js$/, maxBytes: 72 * 1024, label: 'properties panel chunk' },
   { pattern: /^composer-.*\.js$/, maxBytes: 36 * 1024, label: 'composer chunk' },
