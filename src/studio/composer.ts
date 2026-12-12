@@ -63,7 +63,7 @@ function footHtml(kind: 'architecture' | 'flowchart'): string {
 
 /** A chain, or on a flowchart a single terminal or decision, builds instead of placing one stencil. */
 function isFlowCheck(raw: string): boolean {
-  return /^\/check$/i.test(raw.trim());
+  return openKind() === 'flowchart' && /^\/check$/i.test(raw.trim());
 }
 
 function shouldBuildChain(raw: string): boolean {

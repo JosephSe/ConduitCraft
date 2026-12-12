@@ -192,6 +192,10 @@ describe('presentation mode and guided tour (P key)', () => {
       assert.ok(css.includes('[data-walk='), 'dims the branches a walk does not take');
       assert.ok(css.includes('--tl:'), 'lights the taken path with the line tone');
     }
+    assert.ok(
+      studioCss.includes("#wire-labels-svg .conduit-badge-hit[data-walk='lit']"),
+      'keeps a taken branch label bright when the selection dims the others',
+    );
   });
 
   it('includes presentation mode and tour elements in exported standalone HTML', () => {

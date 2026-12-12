@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { describe, it } from 'node:test';
 import { materializeClip } from '../src/core/clipboardPaste.ts';
 import { checkFlowchart } from '../src/core/flowCheck.ts';
@@ -125,6 +126,11 @@ describe('flowchart logic check', () => {
     assert.equal(checkFlowchart(escaping).some((issue) => issue.code === 'no-exit-loop'), false);
   });
 
+  it('offers /check in the composer only on a flowchart page', () => {
+    const src = fs.readFileSync('src/studio/composer.ts', 'utf8');
+    assert.match(src, /return openKind\(\) === 'flowchart' && \/\^\\\/check\$\/i\.test\(raw\.trim\(\)\);/);
+  });
+
   it('does not check an architecture page', () => {
     const doc = createBlankDocument();
     doc.nodes = [node('service', 'api', 'API', 0)];
@@ -241,6 +247,8 @@ describe('subflow link target', () => {
     assert.match(html, /data-diagram-kind="flowchart"/);
     assert.match(html, /function enterWalk\(\)/);
     assert.match(html, /if \(isFlowPage\(\)\) \{ enterWalk\(\); return; \}/);
+    assert.match(html, /open\.length > 0 && \(isAsk\(cur\) \|\| open\.length > 1\)/);
+    assert.match(html, /e\.preventDefault\(\);\s*e\.stopPropagation\(\);/);
     assert.match(html, /data-ccnode="refund"/);
     assert.match(html, /Open the subflow linked from Bill the card/);
     assert.doesNotMatch(html, /data-ccgo="[^"]*" data-ccnode="refund"/);

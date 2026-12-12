@@ -1209,7 +1209,7 @@ ${colorSchemeBoot}
         const litE = new Set(walk.edges);
         const cur = walk.path[walk.path.length - 1];
         const open = wireOf(cur);
-        const choosing = isAsk(cur) || open.length > 1;
+        const choosing = open.length > 0 && (isAsk(cur) || open.length > 1);
         const choiceE = new Set(choosing ? open.map((w) => w.id) : []);
         const choiceN = new Set(choosing ? open.map((w) => w.to) : []);
         for (const b of nodeButtons) {
@@ -1228,7 +1228,7 @@ ${colorSchemeBoot}
         choiceHost.replaceChildren();
         if (choosing) open.forEach((w, i) => {
           const n = DATA.nodes[w.to];
-          if (!n) return;
+          if (!n || !n.center) return;
           const b = document.createElement('button');
           b.type = 'button';
           b.className = 'walk-choice';
@@ -1249,11 +1249,13 @@ ${colorSchemeBoot}
         presSubtitle.textContent = open.length === 0 ? 'End of this path' : (choosing ? 'Pick a branch, or press 1 or 2' : 'Next follows the line');
         presBody.textContent = (n && n.summary) || '';
         selectNode(cur);
-        const r = viewport.getBoundingClientRect();
-        scale = 1.05;
-        panX = Math.round((r.width / 2) - n.center[0] * scale);
-        panY = Math.round((r.height / 2) - n.center[1] * scale - 40);
-        applyTransform();
+        if (n && n.center) {
+          const r = viewport.getBoundingClientRect();
+          scale = 1.05;
+          panX = Math.round((r.width / 2) - n.center[0] * scale);
+          panY = Math.round((r.height / 2) - n.center[1] * scale - 40);
+          applyTransform();
+        }
       }
       function takeWire(w) {
         walk.path.push(w.to);
@@ -1368,7 +1370,18 @@ ${colorSchemeBoot}
         const b = e.target.closest && e.target.closest('[data-ccnode]');
         if (!b || b.hasAttribute('data-ccgo')) return;
         const id = b.getAttribute('data-ccnode');
-        if (id && DATA.nodes[id]) selectNode(id);
+        const n = id && DATA.nodes[id];
+        if (!n) return;
+        e.preventDefault();
+        e.stopPropagation();
+        selectNode(id);
+        if (n.center) {
+          const r = viewport.getBoundingClientRect();
+          scale = 1.05;
+          panX = Math.round((r.width / 2) - n.center[0] * scale);
+          panY = Math.round((r.height / 2) - n.center[1] * scale - 40);
+          applyTransform();
+        }
       }, true);
       if (window.__ccFocus && DATA.nodes[window.__ccFocus]) {
         selectNode(window.__ccFocus);

@@ -1233,26 +1233,39 @@ function subflowTargetField(node: DiagramNode): HTMLElement {
   const pageSelect = document.createElement('select');
   pageSelect.className = 'field';
   pageSelect.id = 'prop-subflow-page';
-  const currentId = node.linkTarget?.pageId || currentPageId();
+  const none = document.createElement('option');
+  none.value = '';
+  none.textContent = 'None';
+  pageSelect.appendChild(none);
+  const linkedPage = node.linkTarget?.pageId || (node.linkTarget?.nodeId ? currentPageId() : '');
+  const knownPage = pages.some((page) => page.id === linkedPage);
+  none.selected = !knownPage;
   for (const page of pages) {
     const opt = document.createElement('option');
     opt.value = page.id;
     opt.textContent = page.title;
-    opt.selected = page.id === currentId;
+    opt.selected = knownPage && page.id === linkedPage;
     pageSelect.appendChild(opt);
   }
   const nodeSelect = document.createElement('select');
   nodeSelect.className = 'field';
   nodeSelect.id = 'prop-subflow-node';
   const fillNodes = (): void => {
-    const page = pages.find((item) => item.id === pageSelect.value) ?? pages[0];
-    const content = page ? contentOfPage(fullDocument(), page.index) : null;
-    const chosen = node.linkTarget?.nodeId ?? '';
     nodeSelect.replaceChildren();
     const empty = document.createElement('option');
     empty.value = '';
     empty.textContent = 'The page';
     nodeSelect.appendChild(empty);
+    const pageId = pageSelect.value;
+    if (!pageId) {
+      nodeSelect.disabled = true;
+      nodeSelect.value = '';
+      return;
+    }
+    nodeSelect.disabled = Boolean(node.child);
+    const page = pages.find((item) => item.id === pageId);
+    const content = page ? contentOfPage(fullDocument(), page.index) : null;
+    const chosen = node.linkTarget?.nodeId ?? '';
     for (const item of content?.nodes ?? []) {
       if (page?.index === app.pageIndex && item.id === node.id) continue;
       const opt = document.createElement('option');
@@ -1263,8 +1276,9 @@ function subflowTargetField(node: DiagramNode): HTMLElement {
     }
   };
   const write = (): void => {
+    if (node.child) return;
     const pageId = pageSelect.value;
-    const nodeId = nodeSelect.value;
+    const nodeId = pageId ? nodeSelect.value : '';
     const next = {
       ...(pageId ? { pageId } : {}),
       ...(nodeId ? { nodeId } : {}),
@@ -1279,6 +1293,7 @@ function subflowTargetField(node: DiagramNode): HTMLElement {
     renderAll(true);
   };
   fillNodes();
+  pageSelect.disabled = Boolean(node.child);
   pageSelect.addEventListener('change', () => {
     fillNodes();
     write();

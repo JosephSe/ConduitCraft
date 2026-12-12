@@ -86,6 +86,8 @@ body[data-presenting="true"] .hud-search-card {
 /* Flowchart walk: the taken path uses the line tone; a branch not taken fades. */
 [data-walk='dim'] { opacity: 0.22; }
 [data-walk='lit'] { --tl: var(--t, var(--node-accent, var(--cc-blue))); opacity: 1; }
+#wire-labels-svg .conduit-badge-hit[data-walk='lit'],
+#wire-labels-svg .conduit-badge-hit[data-walk='choice'] { opacity: 1; }
 .arch-node[data-walk='lit'] { box-shadow: 0 0 0 3px var(--tl); }
 .conduit-group[data-walk='lit'] .conduit-rail { stroke: var(--tl); }
 .walk-choice {
