@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { decisionBranch, looksLikeChain } from '../src/core/flowBranch.ts';
 import {
   QUICK_BUILD_BELOW_GAP,
   QUICK_BUILD_CELL_H,
@@ -296,5 +297,103 @@ describe('quickBuild chain grammar (CP1)', () => {
 
     const restored = structuredClone(before);
     assert.deepEqual(restored, before);
+  });
+});
+
+describe('quickBuild flowchart grammar', () => {
+  const sample = [
+    '(Start) > Validate cart > In stock? -Yes-> Charge card > (Order confirmed)',
+    'In stock? -No-> Join waitlist ~> (Backordered)',
+    'Charge card > Authorized? -No-> Retry < 3? -Yes-> Charge card',
+    'Retry < 3? -No-> (Payment failed)',
+  ].join(', ');
+
+  it('recognises a chain and ignores a plain name', () => {
+    assert.equal(looksLikeChain('gateway > orders'), true);
+    assert.equal(looksLikeChain('In stock? -Yes-> Charge'), true);
+    assert.equal(looksLikeChain('Join waitlist ~> (Backordered)'), true);
+    assert.equal(looksLikeChain('In stock?'), false);
+    assert.equal(looksLikeChain('(Start)'), false);
+  });
+
+  it('plans terminals, decisions, labeled branches, and a left-side retry', () => {
+    const doc = createBlankDocument();
+    doc.diagramKind = 'flowchart';
+    const plan = planBuild(sample, doc, WORDS);
+    assert.equal(plan.error, undefined);
+
+    const byTitle = new Map(plan.nodes.map((n) => [n.title, n]));
+    assert.equal(byTitle.get('Start')?.stencilId, 'flow-terminal');
+    assert.equal(byTitle.get('Start')?.accent, 'emerald');
+    assert.equal(byTitle.get('Validate cart')?.stencilId, 'flow-step');
+    assert.equal(byTitle.get('In stock?')?.stencilId, 'flow-decision');
+    assert.equal(byTitle.get('Retry < 3?')?.stencilId, 'flow-decision');
+    assert.equal(byTitle.get('Order confirmed')?.accent, 'emerald');
+    assert.equal(byTitle.get('Payment failed')?.accent, 'rose');
+    assert.equal(byTitle.get('Backordered')?.accent, 'blue');
+    assert.equal(byTitle.get('Backordered')?.stencilId, 'flow-terminal');
+
+    const wire = (from: string, to: string) => plan.wires.find((w) => w.from === from && w.to === to);
+    const yes = wire('in stock?', 'charge card');
+    assert.equal(yes?.label, 'Yes');
+    assert.equal(yes?.tone, 'emerald');
+    assert.equal(yes?.sourcePort, 'bottom');
+    assert.equal(yes?.targetPort, 'top');
+    const no = wire('in stock?', 'join waitlist');
+    assert.equal(no?.label, 'No');
+    assert.equal(no?.tone, 'rose');
+    assert.equal(no?.sourcePort, 'right');
+    assert.equal(no?.targetPort, 'left');
+    const wait = wire('join waitlist', 'backordered');
+    assert.equal(wait?.sync, 'async');
+    assert.equal(wait?.label, undefined);
+
+    const retry = wire('retry < 3?', 'charge card');
+    assert.equal(retry?.label, 'Yes');
+    assert.equal(retry?.tone, 'emerald');
+    assert.equal(retry?.sourcePort, 'left');
+    assert.equal(retry?.targetPort, 'left');
+    assert.ok((byTitle.get('Charge card')?.column ?? 0) < (byTitle.get('Retry < 3?')?.column ?? 0));
+    assert.equal(byTitle.get('Charge card')?.column, byTitle.get('Join waitlist')?.column);
+    assert.ok((byTitle.get('Join waitlist')?.row ?? 0) > (byTitle.get('Charge card')?.row ?? 0));
+  });
+
+  it('places the chain downward and tints the plates', () => {
+    const doc = createBlankDocument();
+    doc.diagramKind = 'flowchart';
+    const plan = planBuild('(start) > In stock? -No-> (Payment failed)', doc, WORDS);
+    applyBuild(doc, plan, { x: 80, y: 40 });
+    assert.equal(doc.direction, 'TD');
+    const start = doc.nodes.find((n) => n.title === 'Start')!;
+    const decision = doc.nodes.find((n) => n.title === 'In stock?')!;
+    const failed = doc.nodes.find((n) => n.title === 'Payment failed')!;
+    assert.equal(start.shape, 'pill');
+    assert.equal(start.accent, 'emerald');
+    assert.equal(start.width, 156);
+    assert.equal(decision.shape, 'diamond');
+    assert.equal(decision.width, 196);
+    assert.equal(failed.shape, 'pill');
+    assert.equal(failed.accent, 'rose');
+    assert.ok(start.y < decision.y && decision.y < failed.y);
+    const edge = doc.edges.find((e) => e.label === 'No')!;
+    assert.equal(edge.tone, 'rose');
+    assert.equal(edge.sourcePort, 'right');
+    assert.equal(edge.targetPort, 'left');
+  });
+
+  it('labels the first decision branch Yes and a perpendicular one No', () => {
+    assert.deepEqual(decisionBranch([], 'down'), { label: 'Yes', tone: 'emerald' });
+    assert.deepEqual(decisionBranch([{ label: 'Yes', sourcePort: 'bottom' }], 'right'), { label: 'No', tone: 'rose' });
+    assert.equal(decisionBranch([{ label: 'Yes', sourcePort: 'bottom' }], 'down'), null);
+    assert.equal(
+      decisionBranch(
+        [
+          { label: 'Yes', sourcePort: 'bottom' },
+          { label: 'No', sourcePort: 'right' },
+        ],
+        'left',
+      ),
+      null,
+    );
   });
 });

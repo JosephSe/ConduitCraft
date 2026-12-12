@@ -102,6 +102,7 @@ import {
 import { normalizeBrandAccent } from '../core/brand';
 import { normalizeBudgetMs } from '../core/insights';
 import { setShape } from '../core/appearance';
+import { branchPorts } from '../core/flowBranch';
 import { FLOWCHART_SHAPE_LABELS, FLOWCHART_SHAPES } from '../core/diagramKind';
 import { NODE_SHAPE_LABELS, NODE_SHAPES, nodeShapeFrame, sanitizeIconImage } from '../core/nodeStyle';
 import { TONE_CSS, TONE_META } from '../shared/tones';
@@ -1239,6 +1240,15 @@ function makeBranchChips(edge: DiagramEdge): HTMLElement {
       pushHistory();
       edge.label = chip.text;
       edge.tone = chip.tone;
+      const role = chip.text === 'Yes' ? 'yes' : 'no';
+      const other = branchPorts(role === 'yes' ? 'no' : 'yes', app.doc.direction === 'TD' ? 'TD' : 'LR');
+      const next = branchPorts(role, app.doc.direction === 'TD' ? 'TD' : 'LR');
+      const untouched = edge.sourcePort === 'auto' && edge.targetPort === 'auto';
+      const swapping = edge.sourcePort === other.sourcePort && edge.targetPort === other.targetPort;
+      if (untouched || swapping) {
+        edge.sourcePort = next.sourcePort;
+        edge.targetPort = next.targetPort;
+      }
       renderAll(true);
     });
     row.appendChild(btn);

@@ -1,9 +1,17 @@
 /**
  * Pure chain grammar and layout for the Composer's quick-build syntax (`REDESIGN_PLAN_V4.md` §7.4).
+ * A flowchart page also accepts `(Terminal)`, a name ending in `?`, and `-Label->` / `~Label~>` wires.
  * Zero DOM dependencies so it can be unit-tested standalone and reused from the UI or CLI.
  */
-import type { DiagramDocument, DiagramNode } from '../types';
+import type { DiagramDocument, DiagramNode, StreamTone } from '../types';
 import { STENCIL_CATALOG, createNodeFromStencil, createWireEdge, findStencil } from '../templates/presets';
+import {
+  branchPorts,
+  branchRole,
+  flowchartChains,
+  flowchartTerminalTone,
+  type FlowPiece,
+} from './flowBranch';
 import { expandStageToFit } from './layout';
 
 export const QUICK_BUILD_MAX_NODES = 24;
@@ -14,6 +22,12 @@ export const QUICK_BUILD_COL_PITCH = QUICK_BUILD_CELL_W + 90;
 export const QUICK_BUILD_ROW_PITCH = QUICK_BUILD_CELL_H + 40;
 export const QUICK_BUILD_BELOW_GAP = 90;
 
+/** Flowchart chains run downward. The cell is wide enough for a diamond and tall enough for one plate. */
+const FLOW_CELL_W = 208;
+const FLOW_CELL_H = 120;
+const FLOW_SIB_PITCH = 240;
+const FLOW_DEPTH_PITCH = 168;
+
 export interface BuildPlanNode {
   key: string;
   title: string;
@@ -21,12 +35,19 @@ export interface BuildPlanNode {
   existingId?: string;
   column: number;
   row: number;
+  /** Set for a flowchart Start/End, whose colour comes from the title. */
+  accent?: StreamTone;
 }
 
 export interface BuildPlanWire {
   from: string;
   to: string;
   sync: 'sync' | 'async';
+  /** Set for `-Label->` and `~Label~>`. Architecture chains leave this off. */
+  label?: string;
+  tone?: StreamTone;
+  sourcePort?: 'top' | 'right' | 'bottom' | 'left';
+  targetPort?: 'top' | 'right' | 'bottom' | 'left';
 }
 
 export interface BuildPlan {
@@ -76,7 +97,7 @@ function inferStencilId(lowerName: string, words: ReadonlyArray<[string, string]
  */
 export function planBuild(
   input: string,
-  page: Pick<DiagramDocument, 'nodes'>,
+  page: Pick<DiagramDocument, 'nodes' | 'diagramKind'>,
   words: ReadonlyArray<[string, string]> = [],
 ): BuildPlan {
   const nodes: BuildPlanNode[] = [];
@@ -118,29 +139,76 @@ export function planBuild(
     return entry;
   };
 
-  for (const chain of input.split(',')) {
-    let prev: BuildPlanNode | null = null;
-    let op: 'sync' | 'async' = 'sync';
-    for (const part of chain.split(/(~>|>)/)) {
-      if (part === '>') {
-        op = 'sync';
-        continue;
-      }
-      if (part === '~>') {
-        op = 'async';
-        continue;
-      }
-      const cur = resolveNode(part);
-      if (!cur) continue;
-      if (prev && prev.key !== cur.key) {
-        const edgeKey = `${prev.key}\0${cur.key}`;
-        if (!seenEdges.has(edgeKey)) {
-          seenEdges.add(edgeKey);
-          wires.push({ from: prev.key, to: cur.key, sync: op });
+  const link = (from: BuildPlanNode, to: BuildPlanNode, sync: 'sync' | 'async', label?: string): void => {
+    if (from.key === to.key) return;
+    const edgeKey = `${from.key}\0${to.key}`;
+    if (seenEdges.has(edgeKey)) return;
+    seenEdges.add(edgeKey);
+    wires.push({ from: from.key, to: to.key, sync, ...(label ? { label } : {}) });
+  };
+
+  const resolveFlow = (piece: FlowPiece): BuildPlanNode | null => {
+    const collapsed = normalizeName(piece.text);
+    if (!collapsed) return null;
+    const key = collapsed.toLowerCase();
+    const cached = byKey.get(key);
+    if (cached) return cached;
+    const existing = existingByKey.get(key);
+    const title = collapsed === key ? capitalizeFirst(collapsed) : collapsed;
+    const decision = !piece.terminal && collapsed.endsWith('?');
+    const entry: BuildPlanNode = existing
+      ? {
+          key,
+          title: existing.title,
+          stencilId: stencilIdOfNode(existing),
+          existingId: existing.id,
+          column: 0,
+          row: 0,
         }
+      : {
+          key,
+          title,
+          stencilId: piece.terminal ? 'flow-terminal' : decision ? 'flow-decision' : 'flow-step',
+          column: 0,
+          row: 0,
+          ...(piece.terminal ? { accent: flowchartTerminalTone(title) } : {}),
+        };
+    byKey.set(key, entry);
+    nodes.push(entry);
+    return entry;
+  };
+
+  if (page.diagramKind === 'flowchart') {
+    for (const pieces of flowchartChains(input)) {
+      let prev: BuildPlanNode | null = null;
+      let prevPiece: FlowPiece | null = null;
+      for (const piece of pieces) {
+        const cur = resolveFlow(piece);
+        if (!cur) continue;
+        if (prev && prevPiece?.op) link(prev, cur, prevPiece.op.sync, prevPiece.op.label);
+        prev = cur;
+        prevPiece = piece;
       }
-      prev = cur;
-      op = 'sync';
+    }
+  } else {
+    for (const chain of input.split(',')) {
+      let prev: BuildPlanNode | null = null;
+      let op: 'sync' | 'async' = 'sync';
+      for (const part of chain.split(/(~>|>)/)) {
+        if (part === '>') {
+          op = 'sync';
+          continue;
+        }
+        if (part === '~>') {
+          op = 'async';
+          continue;
+        }
+        const cur = resolveNode(part);
+        if (!cur) continue;
+        if (prev) link(prev, cur, op);
+        prev = cur;
+        op = 'sync';
+      }
     }
   }
 
@@ -201,6 +269,24 @@ export function planBuild(
     rowCounts.set(node.column, row + 1);
   }
 
+  if (page.diagramKind === 'flowchart') {
+    for (const wire of wires) {
+      const back = backEdges.has(`${wire.from}\0${wire.to}`);
+      const role = wire.label ? branchRole(wire.label) : null;
+      if (role === 'yes') wire.tone = 'emerald';
+      else if (role === 'no') wire.tone = 'rose';
+      // A retry returns on the left, clear of the forward wires. Other Yes/No wires take the forward or side port.
+      if (back) {
+        wire.sourcePort = 'left';
+        wire.targetPort = 'left';
+      } else if (role) {
+        const ports = branchPorts(role, 'TD');
+        wire.sourcePort = ports.sourcePort;
+        wire.targetPort = ports.targetPort;
+      }
+    }
+  }
+
   return { nodes, wires };
 }
 
@@ -226,6 +312,7 @@ export function applyBuild(
     }
   }
 
+  const flow = doc.diagramKind === 'flowchart';
   const x0 = anchor ? anchor.x : origin.x;
   const y0 =
     preNodes.length > 0
@@ -243,6 +330,7 @@ export function applyBuild(
     const node = createNodeFromStencil(planned.stencilId, 0, 0, doc.nodes.length);
     const stencil = findStencil(planned.stencilId);
     node.title = planned.title;
+    if (planned.accent) node.accent = planned.accent;
     if (stencil) {
       node.summary = `${planned.title} (${stencil.defaultSubtitle}) processes data within the architecture flow.`;
     }
@@ -256,8 +344,14 @@ export function applyBuild(
       null,
       2,
     );
-    node.x = Math.round(x0 + planned.column * QUICK_BUILD_COL_PITCH + (QUICK_BUILD_CELL_W - node.width) / 2);
-    node.y = Math.round(y0 + planned.row * QUICK_BUILD_ROW_PITCH + (QUICK_BUILD_CELL_H - node.height) / 2);
+    const colPitch = flow ? FLOW_SIB_PITCH : QUICK_BUILD_COL_PITCH;
+    const rowPitch = flow ? FLOW_DEPTH_PITCH : QUICK_BUILD_ROW_PITCH;
+    const cellW = flow ? FLOW_CELL_W : QUICK_BUILD_CELL_W;
+    const cellH = flow ? FLOW_CELL_H : QUICK_BUILD_CELL_H;
+    const xIndex = flow ? planned.row : planned.column;
+    const yIndex = flow ? planned.column : planned.row;
+    node.x = Math.round(x0 + xIndex * colPitch + (cellW - node.width) / 2);
+    node.y = Math.round(y0 + yIndex * rowPitch + (cellH - node.height) / 2);
     doc.nodes.push(node);
     idByKey.set(planned.key, node.id);
     added.push(node.id);
@@ -277,13 +371,17 @@ export function applyBuild(
 
     const target = nodeById.get(toId);
     const edge = createWireEdge(fromId, toId, {
-      tone: target?.accent ?? 'blue',
+      tone: wire.tone ?? target?.accent ?? 'blue',
       ...(wire.sync === 'async' ? { sync: 'async' } : {}),
+      ...(wire.label ? { label: wire.label } : {}),
+      ...(wire.sourcePort ? { sourcePort: wire.sourcePort } : {}),
+      ...(wire.targetPort ? { targetPort: wire.targetPort } : {}),
     });
     doc.edges.push(edge);
     wired.push(edge.id);
   }
 
+  if (flow && (added.length > 0 || wired.length > 0)) doc.direction = 'TD';
   if (added.length > 0) expandStageToFit(doc);
   return { added, wired };
 }

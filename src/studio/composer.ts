@@ -5,16 +5,22 @@
  * Lazy-loaded on first open so zero bytes ship in the entry bundle.
  */
 import '../styles/composer.css';
+import { looksLikeChain } from '../core/flowBranch';
+import { applyBuild, planBuild } from '../core/quickBuild';
 import { TONE_CSS } from '../shared/tones';
 import { FLOWCHART_STENCILS, findFlowchartStencil, findStencil } from '../templates/presets';
 import { renderCutoutMarkup, CUTOUT_HEIGHT, CUTOUT_WIDTH } from '../ui/cutout';
+import { announce } from './a11y';
 import { arm, disarm, setFavourite } from './dock';
 import { FAVOURITE_COUNT } from './dockFavourites';
 import { viewport } from './dom';
 import { attachStencilDragAndDrop } from './interactions';
 import { findPaletteCommand } from './palette';
+import { renderAll } from './render';
+import { app, fitSelection, getViewportWorldCenter, pushHistory, screenToWorld, setSelection } from './state';
+import { notify } from './toast';
 import { createDemoPane, showDemo } from './trayDemo';
-import { displayName, searchTray } from './trayWords';
+import { WORDS, displayName, searchTray } from './trayWords';
 
 export type ComposerScope = 'all' | 'find' | 'commands';
 
@@ -46,6 +52,45 @@ let builtKind: 'architecture' | 'flowchart' | null = null;
 
 function openKind(): 'architecture' | 'flowchart' {
   return document.documentElement.dataset.diagramKind === 'flowchart' ? 'flowchart' : 'architecture';
+}
+
+function footHtml(kind: 'architecture' | 'flowchart'): string {
+  if (kind === 'flowchart') {
+    return '<span><kbd>↵</kbd> Place</span><span><kbd>-Yes-&gt;</kbd> Branch</span><span><kbd>~&gt;</kbd> Without waiting</span><span class="composer-foot-esc"><kbd>esc</kbd> Close</span>';
+  }
+  return '<span><kbd>↵</kbd> Place on the map</span><span><kbd>&gt;</kbd> Wire to the next one</span><span><kbd>~&gt;</kbd> Without waiting</span><span class="composer-foot-esc"><kbd>esc</kbd> Close</span>';
+}
+
+/** A chain, or on a flowchart a single terminal or decision, builds instead of placing one stencil. */
+function shouldBuildChain(raw: string): boolean {
+  const text = raw.trim();
+  if (!text) return false;
+  if (looksLikeChain(text)) return true;
+  if (openKind() !== 'flowchart') return false;
+  return text.endsWith('?') || /^\([^)\n]+\)$/.test(text);
+}
+
+function runChain(raw: string): void {
+  const plan = planBuild(raw, app.doc, WORDS);
+  if (plan.error === 'too-large') {
+    notify('That is more than one build can place. Split it.');
+    return;
+  }
+  if (plan.nodes.length === 0) return;
+  pushHistory();
+  const rect = viewport.getBoundingClientRect();
+  const [x] = screenToWorld(rect.left + 72, rect.top + 72);
+  const [, y] = getViewportWorldCenter();
+  const { added, wired } = applyBuild(app.doc, plan, { x, y });
+  if (added.length === 1) setSelection({ type: 'node', id: added[0] });
+  else if (added.length > 1) setSelection({ type: 'multi', ids: added });
+  renderAll(true);
+  if (added.length > 0) fitSelection();
+  const placed = added.length === 1 ? 'Placed 1 new' : `Placed ${added.length} new`;
+  const links = wired.length === 1 ? 'wired 1' : `wired ${wired.length}`;
+  const message = `${placed} and ${links}.`;
+  announce(message);
+  notify(message);
 }
 
 function catalogGroups(): Array<{ label: string; items: Item[] }> {
@@ -185,12 +230,27 @@ function onKeydown(e: KeyboardEvent): void {
     return;
   }
   if (e.key === 'Enter') {
+    const text = input?.value.trim() ?? '';
+    if (text && shouldBuildChain(text)) {
+      e.preventDefault();
+      closeComposer();
+      runChain(text);
+      return;
+    }
     const target = activeBtn && !activeBtn.hidden ? activeBtn : visibleOptions()[0];
     if (target) {
       e.preventDefault();
       activateOption(target);
     }
   }
+}
+
+/** The fallback row's title, keeping the small note that sits under it. */
+function setFallbackTitle(text: string): void {
+  const name = fallbackBtn?.querySelector('.composer-name');
+  if (!name || !fallbackNoteEl) return;
+  name.textContent = text;
+  name.append(fallbackNoteEl);
 }
 
 function setButtonNamed(btn: HTMLButtonElement, named: string | undefined): void {
@@ -208,9 +268,31 @@ function setButtonNamed(btn: HTMLButtonElement, named: string | undefined): void
   }
 }
 
+function showChainRow(raw: string): boolean {
+  if (!shouldBuildChain(raw) || !composer || !fallbackGroup || !fallbackBtn || !fallbackLabelEl || !fallbackNoteEl) return false;
+  for (const btn of standardButtons) {
+    btn.hidden = true;
+    setButtonNamed(btn, undefined);
+  }
+  for (const group of composer.querySelectorAll<HTMLElement>('.composer-group:not(.composer-group--fallback)')) {
+    group.hidden = true;
+  }
+  fallbackGroup.hidden = false;
+  fallbackBtn.hidden = false;
+  fallbackBtn.dataset.chain = raw;
+  fallbackBtn.setAttribute('aria-label', `Build this chain: ${raw}`);
+  fallbackLabelEl.textContent = 'Press ↵ to build this chain.';
+  setFallbackTitle('Press \u21b5 to build this chain.');
+  fallbackNoteEl.textContent = raw;
+  setActive(fallbackBtn);
+  return true;
+}
+
 function applyFilter(): void {
   if (!composer || !input) return;
   const raw = input.value.trim();
+  if (showChainRow(raw)) return;
+  if (fallbackBtn) delete fallbackBtn.dataset.chain;
   const entries = standardButtons.map((b) => ({ id: b.dataset.stencilId ?? '', title: b.dataset.title ?? '' }));
   const hits = new Map(searchTray(raw, entries).map((m) => [m.id, m.named]));
 
@@ -230,6 +312,7 @@ function applyFilter(): void {
       fallbackGroup.hidden = false;
       fallbackBtn.hidden = false;
       const step = openKind() === 'flowchart';
+      setFallbackTitle(step ? 'Step' : 'Service');
       fallbackBtn.dataset.stencilId = step ? 'flow-step' : 'service';
       fallbackBtn.dataset.named = customName;
       fallbackBtn.setAttribute('aria-label', `${step ? 'Step' : 'Service'}, named ${customName}`);
@@ -240,6 +323,7 @@ function applyFilter(): void {
       fallbackBtn.hidden = true;
       delete fallbackBtn.dataset.stencilId;
       delete fallbackBtn.dataset.named;
+      delete fallbackBtn.dataset.chain;
     }
   }
 
@@ -263,6 +347,12 @@ function bindStencilBehaviour(btn: HTMLButtonElement, stencilId: string, title: 
     },
     name: () => btn.dataset.named,
     onPlaced: () => closeComposer(true),
+    onActivate: () => {
+      const chain = btn.dataset.chain;
+      if (!chain) return;
+      closeComposer();
+      runChain(chain);
+    },
   });
 }
 
@@ -412,8 +502,7 @@ function build(): HTMLElement {
 
   const foot = document.createElement('div');
   foot.className = 'composer-foot';
-  foot.innerHTML =
-    '<span><kbd>↵</kbd> Place on the map</span><span><kbd>&gt;</kbd> Wire to the next one</span><span><kbd>~&gt;</kbd> Without waiting</span><span class="composer-foot-esc"><kbd>esc</kbd> Close</span>';
+  foot.innerHTML = footHtml(openKind());
   el.appendChild(foot);
 
   el.addEventListener('keydown', onKeydown);
@@ -452,6 +541,14 @@ function build(): HTMLElement {
 function fillCatalog(): void {
   if (!listEl) return;
   const kind = openKind();
+  if (input) {
+    input.placeholder =
+      kind === 'flowchart'
+        ? 'Build a flow: (Start) > Check cart > In stock? -Yes-> Charge card'
+        : 'Type what you run, or build a chain: gateway > orders api > postgres';
+  }
+  const foot = composer?.querySelector('.composer-foot');
+  if (foot) foot.innerHTML = footHtml(kind);
   if (builtKind === kind && standardButtons.length > 0) return;
   builtKind = kind;
   standardButtons = [];

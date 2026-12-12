@@ -76,6 +76,18 @@ function onNodeKeydown(e: KeyboardEvent): void {
   if (!dir || e.ctrlKey || e.metaKey) return;
 
   if (e.altKey) {
+    // On a flowchart, Alt+Arrow grows the next step. Shift still nudges. Tab stays with focus.
+    if (!e.shiftKey && !e.repeat && app.doc.diagramKind === 'flowchart' && app.workspaceMode === 'design') {
+      e.preventDefault();
+      e.stopPropagation();
+      // Only the one selected component grows. Stop the event either way, so the window shortcut does not grow a second step.
+      if (app.selection.type === 'node' && app.selection.id === id) {
+        void import('./flowBuild').then((m) => m.growFlowStep(id, dir));
+      } else {
+        wrapper.querySelector<HTMLElement>('.node-drag-handle')?.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, shiftKey: e.shiftKey }));
+      }
+      return;
+    }
     // Keep keyboard nudging: forward to the drag handle's existing handler.
     e.preventDefault();
     wrapper

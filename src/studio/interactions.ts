@@ -245,6 +245,8 @@ export function attachStencilDragAndDrop(
     onDrop?: (e: PointerEvent) => boolean;
     /** Something was placed on the sheet by a drag or by Enter. */
     onPlaced?: () => void;
+    /** A chain row builds the typed grammar instead of placing one stencil. */
+    onActivate?: () => void;
     /** A name for the new component, when it was found by a word like `kafka`. */
     name?: () => string | undefined;
   } = {},
@@ -268,6 +270,8 @@ export function attachStencilDragAndDrop(
     if (!btn.hasPointerCapture(e.pointerId)) return;
     if (!dragged && Math.hypot(e.clientX - startClientX, e.clientY - startClientY) > 6) {
       dragged = true;
+      // A chain row builds on a click. Dragging it must not place a stencil or start the build.
+      if (btn.dataset.chain) return;
       const stencil = findStencil(kind) ?? findFlowchartStencil(kind);
       const host = btn.classList.contains('cut') ? btn : btn.querySelector<HTMLElement>('.cut');
       host?.classList.add('is-empty');
@@ -299,6 +303,10 @@ export function attachStencilDragAndDrop(
       ghostEl = null;
     }
     if (!commit) return;
+    if (btn.dataset.chain) {
+      if (!dragged) options.onActivate?.();
+      return;
+    }
 
     if (dragged && options.onDrop?.(e)) return;
     if (dragged) {
@@ -331,6 +339,10 @@ export function attachStencilDragAndDrop(
   btn.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
+      if (btn.dataset.chain) {
+        options.onActivate?.();
+        return;
+      }
       const [cx, cy] = getViewportWorldCenter();
       const dims = stencilSize(kind);
       addNodeAt(kind, cx - dims.width / 2, cy - dims.height / 2, options.name?.());
@@ -2691,6 +2703,28 @@ export function initEvents(): void {
     if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey && !inEditable) {
       e.preventDefault();
       openShortcutsDialog();
+      return;
+    }
+
+    // A selected flowchart step grows in that direction. Shift keeps the 4px nudge.
+    const flowDir =
+      e.key === 'ArrowLeft' ? 'left' : e.key === 'ArrowRight' ? 'right' : e.key === 'ArrowUp' ? 'up' : e.key === 'ArrowDown' ? 'down' : null;
+    if (
+      flowDir &&
+      !e.repeat &&
+      e.altKey &&
+      !e.shiftKey &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !inEditable &&
+      app.workspaceMode === 'design' &&
+      app.doc.diagramKind === 'flowchart' &&
+      app.selection.type === 'node'
+    ) {
+      const fromId = app.selection.id;
+      e.preventDefault();
+      e.stopPropagation();
+      void import('./flowBuild').then((m) => m.growFlowStep(fromId, flowDir));
       return;
     }
 

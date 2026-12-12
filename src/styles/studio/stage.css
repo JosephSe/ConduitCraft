@@ -1680,5 +1680,30 @@
     color: var(--cc-ink-3);
     pointer-events: none;
   }
+  [data-diagram-kind="flowchart"] .flow-spur {
+    position: absolute;
+    z-index: 4;
+    height: 22px;
+    padding: 0 8px;
+    border: 1px solid var(--cc-hair-2);
+    border-radius: 999px;
+    background: var(--cc-sheet);
+    color: var(--cc-ink-2);
+    font: 600 11px/1 var(--cc-font-map);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  [data-diagram-kind="flowchart"] .flow-spur[data-side="bottom"] {
+    left: 50%;
+    top: calc(100% + 8px);
+    transform: translateX(-50%);
+  }
+  [data-diagram-kind="flowchart"] .flow-spur[data-side="right"] {
+    left: calc(100% + 8px);
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  [data-diagram-kind="flowchart"] .flow-spur[data-branch="yes"] { color: var(--cc-emerald); }
+  [data-diagram-kind="flowchart"] .flow-spur[data-branch="no"] { color: var(--cc-rose); }
 }
 
