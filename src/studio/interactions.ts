@@ -520,8 +520,10 @@ export function beginPortWireDrag(
       const [wx, wy] = screenToWorld(upEv.clientX, upEv.clientY);
       const created = createNodeFromWireDrop(draft.sourceNodeId, draft.sourcePort, wx, wy);
       if (created) {
-        const sourceKind = app.doc.nodes.find((n) => n.id === draft.sourceNodeId)?.kind ?? 'service';
-        void import('./kindStrip').then((m) => m.showKindStrip(created.id, sourceKind));
+        const source = app.doc.nodes.find((n) => n.id === draft.sourceNodeId);
+        const sourceRef =
+          app.doc.diagramKind === 'flowchart' ? (source?.shape ?? 'rounded') : (source?.kind ?? 'service');
+        void import('./kindStrip').then((m) => m.showKindStrip(created.id, sourceRef));
       }
     }
   };
@@ -598,7 +600,10 @@ export function createNodeFromWireDrop(
   let created: DiagramNode | null = null;
   mutateWithHistory(() => {
     // The kind most likely to follow the source (7.4); the strip lets the person pick another.
-    const node = createNodeFromStencil(likelyNext(source.kind)[0]?.id ?? 'service', 0, 0, app.doc.nodes.length);
+    const flowchart = app.doc.diagramKind === 'flowchart';
+    const sourceRef = flowchart ? (source.shape ?? 'rounded') : source.kind;
+    const nextId = likelyNext(sourceRef, app.doc.diagramKind)[0]?.id ?? (flowchart ? 'flow-step' : 'service');
+    const node = createNodeFromStencil(nextId, 0, 0, app.doc.nodes.length);
     const snap = (v: number) => (app.snapToGrid ? Math.round(v / 16) * 16 : Math.round(v));
     node.x = Math.max(24, snap(worldX - node.width / 2));
     node.y = Math.max(32, snap(worldY - node.height / 2));

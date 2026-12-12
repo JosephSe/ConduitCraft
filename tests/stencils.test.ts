@@ -1,6 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { STENCIL_CATALOG, createNodeFromStencil, findStencil, kindStencils, likelyNext } from '../src/templates/presets.ts';
+import {
+  FLOWCHART_STENCILS,
+  STENCIL_CATALOG,
+  createNodeFromStencil,
+  findFlowchartStencil,
+  findStencil,
+  kindStencils,
+  likelyNext,
+} from '../src/templates/presets.ts';
 
 describe('stencil ids (phase 0)', () => {
   it('gives every stencil an id; the existing ones equal their kind', () => {
@@ -82,5 +90,26 @@ describe('likely next kinds (7.4)', () => {
   it('falls back to the service kinds for something it does not know', () => {
     assert.equal(likelyNext('nope').length, 4);
     assert.equal(likelyNext('nope')[0].id, 'service');
+  });
+
+  it('every flowchart stencil names four distinct flowchart stencils starting with flow-step', () => {
+    for (const s of FLOWCHART_STENCILS) {
+      assert.equal(s.next?.length, 4, `${s.id} lists four`);
+      assert.equal(new Set(s.next).size, 4, `${s.id} lists four different stencils`);
+      assert.equal(s.next![0], 'flow-step', `${s.id} defaults to flow-step`);
+      for (const id of s.next!) assert.ok(findFlowchartStencil(id), `${s.id} -> ${id} exists in FLOWCHART_STENCILS`);
+    }
+  });
+
+  it('returns flowchart stencils when diagramKind is flowchart (never store)', () => {
+    for (const ref of ['diamond', 'flow-terminal', 'service']) {
+      const next = likelyNext(ref, 'flowchart');
+      assert.equal(next.length, 4, `${ref} returns 4 flowchart choices`);
+      assert.equal(next[0].id, 'flow-step', `${ref} starts with flow-step`);
+      assert.ok(
+        next.every((s) => findFlowchartStencil(s.id) && s.id !== 'store'),
+        `${ref} only offers flowchart stencils`,
+      );
+    }
   });
 });

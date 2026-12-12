@@ -1,6 +1,7 @@
 import type {
   DiagramDocument,
   DiagramEdge,
+  DiagramKind,
   DiagramNode,
   DiagramNotesCard,
   DiagramZone,
@@ -269,7 +270,7 @@ export const STENCIL_CATALOG: StencilDefinition[] = [
 ];
 
 function flowStencil(
-  partial: Pick<StencilDefinition, 'id' | 'paletteTitle' | 'paletteSub' | 'defaultTitle' | 'shape' | 'accent'>,
+  partial: Pick<StencilDefinition, 'id' | 'paletteTitle' | 'paletteSub' | 'defaultTitle' | 'shape' | 'accent' | 'next'>,
 ): StencilDefinition {
   const size = flowchartNodeSize(partial.shape);
   return {
@@ -298,12 +299,60 @@ function flowStencil(
 
 /** Dock and composer primitives. Kept out of `STENCIL_CATALOG` so an architecture page never offers them. */
 export const FLOWCHART_STENCILS: StencilDefinition[] = [
-  flowStencil({ id: 'flow-terminal', paletteTitle: 'Start / End', paletteSub: 'Pill', defaultTitle: 'Start', shape: 'pill', accent: 'emerald' }),
-  flowStencil({ id: 'flow-step', paletteTitle: 'Step', paletteSub: 'Rounded', defaultTitle: 'Step', shape: 'rounded', accent: 'blue' }),
-  flowStencil({ id: 'flow-decision', paletteTitle: 'Decision', paletteSub: 'Diamond', defaultTitle: 'Decision', shape: 'diamond', accent: 'blue' }),
-  flowStencil({ id: 'flow-io', paletteTitle: 'Input / Output', paletteSub: 'Trapezoid', defaultTitle: 'Input', shape: 'trapezoid', accent: 'blue' }),
-  flowStencil({ id: 'flow-wait', paletteTitle: 'Wait / Event', paletteSub: 'Hexagon', defaultTitle: 'Wait', shape: 'hexagon', accent: 'blue' }),
-  flowStencil({ id: 'flow-subflow', paletteTitle: 'Subflow', paletteSub: 'Card', defaultTitle: 'Subflow', shape: 'card', accent: 'blue' }),
+  flowStencil({
+    id: 'flow-terminal',
+    paletteTitle: 'Start / End',
+    paletteSub: 'Pill',
+    defaultTitle: 'Start',
+    shape: 'pill',
+    accent: 'emerald',
+    next: ['flow-step', 'flow-io', 'flow-decision', 'flow-wait'],
+  }),
+  flowStencil({
+    id: 'flow-step',
+    paletteTitle: 'Step',
+    paletteSub: 'Rounded',
+    defaultTitle: 'Step',
+    shape: 'rounded',
+    accent: 'blue',
+    next: ['flow-step', 'flow-decision', 'flow-terminal', 'flow-io'],
+  }),
+  flowStencil({
+    id: 'flow-decision',
+    paletteTitle: 'Decision',
+    paletteSub: 'Diamond',
+    defaultTitle: 'Decision',
+    shape: 'diamond',
+    accent: 'blue',
+    next: ['flow-step', 'flow-terminal', 'flow-decision', 'flow-io'],
+  }),
+  flowStencil({
+    id: 'flow-io',
+    paletteTitle: 'Input / Output',
+    paletteSub: 'Trapezoid',
+    defaultTitle: 'Input',
+    shape: 'trapezoid',
+    accent: 'blue',
+    next: ['flow-step', 'flow-decision', 'flow-terminal', 'flow-wait'],
+  }),
+  flowStencil({
+    id: 'flow-wait',
+    paletteTitle: 'Wait / Event',
+    paletteSub: 'Hexagon',
+    defaultTitle: 'Wait',
+    shape: 'hexagon',
+    accent: 'blue',
+    next: ['flow-step', 'flow-decision', 'flow-terminal', 'flow-subflow'],
+  }),
+  flowStencil({
+    id: 'flow-subflow',
+    paletteTitle: 'Subflow',
+    paletteSub: 'Card',
+    defaultTitle: 'Subflow',
+    shape: 'card',
+    accent: 'blue',
+    next: ['flow-step', 'flow-decision', 'flow-terminal', 'flow-io'],
+  }),
 ];
 
 export function findFlowchartStencil(id: string): StencilDefinition | undefined {
@@ -360,8 +409,14 @@ export function kindStencils(): StencilDefinition[] {
   return STENCIL_CATALOG.filter((s) => (seen.has(s.kind) ? false : (seen.add(s.kind), true)));
 }
 
-/** The four stencils most likely to follow a component of this kind on a wire (7.4). Falls back to the service stencils. */
-export function likelyNext(kindOrStencilId: string): StencilDefinition[] {
+/** The four stencils most likely to follow a component of this kind on a wire (7.4). Falls back to the service stencils (or flowchart steps). */
+export function likelyNext(kindOrStencilId: string, diagramKind?: DiagramKind): StencilDefinition[] {
+  if (diagramKind === 'flowchart' || findFlowchartStencil(kindOrStencilId)) {
+    const stencil =
+      findFlowchartStencil(kindOrStencilId) ?? FLOWCHART_STENCILS.find((s) => s.shape === kindOrStencilId);
+    const ids = stencil?.next ?? ['flow-step', 'flow-decision', 'flow-terminal', 'flow-io'];
+    return ids.map((id) => findFlowchartStencil(id)).filter((s): s is StencilDefinition => Boolean(s));
+  }
   const ids = findStencil(kindOrStencilId)?.next ?? ['service', 'store', 'queue', 'cache'];
   return ids.map((id) => findStencil(id)).filter((s): s is StencilDefinition => Boolean(s));
 }

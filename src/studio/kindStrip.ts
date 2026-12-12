@@ -4,7 +4,7 @@
  * it, and anything else dismisses the strip. The kind change is part of the creation's undo step.
  */
 import { TONE_CSS } from '../shared/tones';
-import { createNodeFromStencil, findStencil, likelyNext } from '../templates/presets';
+import { createNodeFromStencil, findFlowchartStencil, findStencil, likelyNext } from '../templates/presets';
 import { renderCutoutMarkup } from '../ui/cutout';
 import { announce } from './a11y';
 import { renameNodeInline, startTextEdit } from './inlineRename';
@@ -44,7 +44,7 @@ function place(host: HTMLElement, nodeId: string): void {
 /** Show the strip over a node just made from a wire drop. `sourceKind` is the kind the wire came from. */
 export function showKindStrip(nodeId: string, sourceKind: string): void {
   dismissKindStrip();
-  const choices = likelyNext(sourceKind);
+  const choices = likelyNext(sourceKind, app.doc.diagramKind);
   if (choices.length === 0) return;
   let at = 0;
 
@@ -78,7 +78,7 @@ export function showKindStrip(nodeId: string, sourceKind: string): void {
   const choose = (i: number) => {
     at = (i + choices.length) % choices.length;
     const current = app.doc.nodes.find((n) => n.id === nodeId);
-    if (current && findStencil(choices[at].id)) retype(nodeId, choices[at].id);
+    if (current && (findStencil(choices[at].id) || findFlowchartStencil(choices[at].id))) retype(nodeId, choices[at].id);
     paint();
     place(host, nodeId);
     announce(`${choices[at].paletteTitle}. Left and right change the kind, or type to name it.`);
