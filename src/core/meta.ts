@@ -145,6 +145,7 @@ export function normalizeNodeMeta(raw: Record<string, unknown>): {
   limiter?: NodeLimiter;
   schedule?: NodeSchedule;
   source?: NodeSource;
+  linkTarget?: DiagramNode['linkTarget'];
 } {
   const owner = normalizeOwner(raw.owner);
   const source = normalizeSource(raw.source);
@@ -156,6 +157,7 @@ export function normalizeNodeMeta(raw: Record<string, unknown>): {
   const cache = normalizeCache(raw.cache);
   const limiter = normalizeLimiter(raw.limiter);
   const schedule = normalizeSchedule(raw.schedule);
+  const linkTarget = normalizeLinkTarget(raw.linkTarget);
   return {
     ...(owner ? { owner } : {}),
     ...(links.length ? { links } : {}),
@@ -168,7 +170,26 @@ export function normalizeNodeMeta(raw: Record<string, unknown>): {
     ...(limiter ? { limiter } : {}),
     ...(schedule ? { schedule } : {}),
     ...(source ? { source } : {}),
+    ...(linkTarget ? { linkTarget } : {}),
   };
+}
+
+const MAX_LINK_ID = 120;
+
+/** A subflow jump target. Empty, over-long, or multi-line ids are dropped. */
+export function normalizeLinkTarget(raw: unknown): DiagramNode['linkTarget'] {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const pageId = cleanLinkId((raw as Record<string, unknown>).pageId);
+  const nodeId = cleanLinkId((raw as Record<string, unknown>).nodeId);
+  if (!pageId && !nodeId) return undefined;
+  return { ...(pageId ? { pageId } : {}), ...(nodeId ? { nodeId } : {}) };
+}
+
+function cleanLinkId(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const text = value.trim();
+  if (!text || text.length > MAX_LINK_ID || /[\r\n]/.test(text)) return '';
+  return text;
 }
 
 export type ColourBy = 'tone' | 'status' | 'tag';

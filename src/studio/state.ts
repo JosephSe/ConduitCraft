@@ -536,6 +536,10 @@ export function goToLevel(path: string[]): boolean {
 export function openComponentLevel(nodeId: string): boolean {
   const node = app.doc.nodes.find((n) => n.id === nodeId);
   if (!node) return false;
+  if (!node.child && node.linkTarget && (node.linkTarget.pageId || node.linkTarget.nodeId)) {
+    void import('./flowLink').then((m) => m.followSubflow(nodeId));
+    return true;
+  }
   if (!node.child) mutateWithHistory(() => { node.child = emptyLevel(); });
   return goToLevel([...app.levelPath, nodeId]);
 }

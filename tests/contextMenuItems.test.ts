@@ -72,7 +72,7 @@ describe('top-bar menu items', () => {
     for (const id of [
       'open-home', 'save-file', 'open-file-disk', 'open-library', 'open-export', 'open-snapshots', 'open-settings',
       'open-shortcuts', 'toggle-outline', 'toggle-code-pane', 'open-find-replace', 'open-matrix', 'open-templates',
-      'auto-layout', 'mode-presentation',
+      'auto-layout', 'mode-presentation', 'check-flow',
     ]) {
       assert.ok(ids.includes(id), id);
     }

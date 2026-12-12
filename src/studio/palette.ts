@@ -425,6 +425,14 @@ export function getPaletteCommands(deps: PaletteDeps): PaletteCommand[] {
       },
     },
     {
+      id: 'check-flow',
+      title: 'Check flowchart',
+      subtitle: 'Dead ends, unlabeled decisions, and loops with no way out',
+      category: 'Canvas & Layout',
+      keywords: ['check', 'flowchart', 'logic', 'validate', 'dead end', 'loop'],
+      run: () => void import('./flowCheckUi').then((m) => m.runFlowCheck()),
+    },
+    {
       id: 'toggle-palette',
       title: 'Toggle Component Tray',
       subtitle: 'Open or close the unified composer',

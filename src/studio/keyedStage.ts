@@ -1805,6 +1805,8 @@ function paintNode(wrapper: HTMLElement, node: DiagramNode): void {
     node.cache,
     node.limiter,
     node.schedule,
+    node.linkTarget?.pageId,
+    node.linkTarget?.nodeId,
   ]);
   const painted = paintedNodeContent.get(wrapper);
   if (painted && painted.sig === contentSig && painted.image === node.iconImage) return;
@@ -1855,11 +1857,22 @@ function paintNode(wrapper: HTMLElement, node: DiagramNode): void {
     wrapper.appendChild(levelBadge);
   }
   const innerCount = node.child ? node.child.nodes.length : 0;
-  levelBadge.textContent = node.child ? `⤵ ${innerCount}` : '⤵';
-  levelBadge.dataset.hasChild = node.child ? 'true' : 'false';
-  levelBadge.setAttribute('data-tip', node.child ? `Open level (${innerCount} inside) · ⌘↵` : 'Open as a level · ⌘↵');
+  const linked = !node.child && Boolean(node.linkTarget && (node.linkTarget.pageId || node.linkTarget.nodeId));
+  levelBadge.textContent = node.child ? `⤵ ${innerCount}` : linked ? '↗' : '⤵';
+  levelBadge.dataset.hasChild = node.child || linked ? 'true' : 'false';
+  levelBadge.setAttribute(
+    'data-tip',
+    node.child ? `Open level (${innerCount} inside) · ⌘↵` : linked ? 'Open the linked page' : 'Open as a level · ⌘↵',
+  );
   // The visible count is part of the name, so speech input ("click 4") and screen readers agree with the screen.
-  levelBadge.setAttribute('aria-label', node.child ? `Open ${node.title} as a level, ${innerCount} inside` : `Open ${node.title} as a level`);
+  levelBadge.setAttribute(
+    'aria-label',
+    node.child
+      ? `Open ${node.title} as a level, ${innerCount} inside`
+      : linked
+        ? `Open the subflow linked from ${node.title}`
+        : `Open ${node.title} as a level`,
+  );
 
   // Comment badge
   let commentBadge = wrapper.querySelector<HTMLElement>('.node-comment-badge');

@@ -56,12 +56,16 @@ function openKind(): 'architecture' | 'flowchart' {
 
 function footHtml(kind: 'architecture' | 'flowchart'): string {
   if (kind === 'flowchart') {
-    return '<span><kbd>↵</kbd> Place</span><span><kbd>-Yes-&gt;</kbd> Branch</span><span><kbd>~&gt;</kbd> Without waiting</span><span class="composer-foot-esc"><kbd>esc</kbd> Close</span>';
+    return '<span><kbd>↵</kbd> Place</span><span><kbd>-Yes-&gt;</kbd> Branch</span><span><kbd>/check</kbd> Logic</span><span class="composer-foot-esc"><kbd>esc</kbd> Close</span>';
   }
   return '<span><kbd>↵</kbd> Place on the map</span><span><kbd>&gt;</kbd> Wire to the next one</span><span><kbd>~&gt;</kbd> Without waiting</span><span class="composer-foot-esc"><kbd>esc</kbd> Close</span>';
 }
 
 /** A chain, or on a flowchart a single terminal or decision, builds instead of placing one stencil. */
+function isFlowCheck(raw: string): boolean {
+  return openKind() === 'flowchart' && /^\/check$/i.test(raw.trim());
+}
+
 function shouldBuildChain(raw: string): boolean {
   const text = raw.trim();
   if (!text) return false;
@@ -238,6 +242,12 @@ function onKeydown(e: KeyboardEvent): void {
   }
   if (e.key === 'Enter') {
     const text = input?.value.trim() ?? '';
+    if (text && isFlowCheck(text)) {
+      e.preventDefault();
+      closeComposer();
+      void import('./flowCheckUi').then((m) => m.runFlowCheck());
+      return;
+    }
     if (text && shouldBuildChain(text)) {
       e.preventDefault();
       closeComposer();
@@ -275,6 +285,27 @@ function setButtonNamed(btn: HTMLButtonElement, named: string | undefined): void
   }
 }
 
+function showCheckRow(raw: string): boolean {
+  if (!isFlowCheck(raw) || !composer || !fallbackGroup || !fallbackBtn || !fallbackLabelEl || !fallbackNoteEl) return false;
+  for (const btn of standardButtons) {
+    btn.hidden = true;
+    setButtonNamed(btn, undefined);
+  }
+  for (const group of composer.querySelectorAll<HTMLElement>('.composer-group:not(.composer-group--fallback)')) {
+    group.hidden = true;
+  }
+  fallbackGroup.hidden = false;
+  fallbackBtn.hidden = false;
+  delete fallbackBtn.dataset.chain;
+  fallbackBtn.dataset.check = '1';
+  fallbackBtn.setAttribute('aria-label', 'Check this flowchart');
+  fallbackLabelEl.textContent = 'Press ↵ to check this flowchart.';
+  setFallbackTitle('Check this flowchart');
+  fallbackNoteEl.textContent = 'Dead ends, branches, and loops';
+  setActive(fallbackBtn);
+  return true;
+}
+
 function showChainRow(raw: string): boolean {
   if (!shouldBuildChain(raw) || !composer || !fallbackGroup || !fallbackBtn || !fallbackLabelEl || !fallbackNoteEl) return false;
   for (const btn of standardButtons) {
@@ -286,6 +317,7 @@ function showChainRow(raw: string): boolean {
   }
   fallbackGroup.hidden = false;
   fallbackBtn.hidden = false;
+  delete fallbackBtn.dataset.check;
   fallbackBtn.dataset.chain = raw;
   fallbackBtn.setAttribute('aria-label', `Build this chain: ${raw}`);
   fallbackLabelEl.textContent = 'Press ↵ to build this chain.';
@@ -298,8 +330,12 @@ function showChainRow(raw: string): boolean {
 function applyFilter(): void {
   if (!composer || !input) return;
   const raw = input.value.trim();
+  if (showCheckRow(raw)) return;
   if (showChainRow(raw)) return;
-  if (fallbackBtn) delete fallbackBtn.dataset.chain;
+  if (fallbackBtn) {
+    delete fallbackBtn.dataset.chain;
+    delete fallbackBtn.dataset.check;
+  }
   const entries = standardButtons.map((b) => ({ id: b.dataset.stencilId ?? '', title: b.dataset.title ?? '' }));
   const hits = new Map(searchTray(raw, entries).map((m) => [m.id, m.named]));
 
@@ -331,6 +367,7 @@ function applyFilter(): void {
       delete fallbackBtn.dataset.stencilId;
       delete fallbackBtn.dataset.named;
       delete fallbackBtn.dataset.chain;
+      delete fallbackBtn.dataset.check;
     }
   }
 
@@ -355,6 +392,11 @@ function bindStencilBehaviour(btn: HTMLButtonElement, stencilId: string, title: 
     name: () => btn.dataset.named,
     onPlaced: () => closeComposer(true),
     onActivate: () => {
+      if (btn.dataset.check) {
+        closeComposer();
+        void import('./flowCheckUi').then((m) => m.runFlowCheck());
+        return;
+      }
       const chain = btn.dataset.chain;
       if (!chain) return;
       closeComposer();
