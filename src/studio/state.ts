@@ -340,6 +340,12 @@ export function isSelectedNotes(notesId: string): boolean {
   return false;
 }
 
+export function isSelectedFrame(frameId: string): boolean {
+  if (app.selection.type === 'frame') return app.selection.id === frameId;
+  if (app.selection.type === 'multi') return (app.selection.frameIds ?? []).includes(frameId);
+  return false;
+}
+
 export function isSelectedEdge(edgeId: string): boolean {
   if (app.selection.type === 'edge') return app.selection.id === edgeId;
   if (app.selection.type === 'multi') {
@@ -670,6 +676,9 @@ export function validateSelection(): void {
         nodes: sel.ids.filter((id) => app.doc.nodes.some((node) => node.id === id)),
         zones: (sel.zoneIds ?? []).filter((id) => app.doc.zones.some((zone) => zone.id === id)),
         notes: (sel.notesIds ?? []).filter((id) => app.doc.notesCards.some((card) => card.id === id)),
+        frames: (sel.frameIds ?? []).filter((id) => app.doc.frames?.some((frame) => frame.id === id)),
+        edges: (sel.edgeIds ?? []).filter((id) => app.doc.edges.some((edge) => edge.id === id)),
+        excludedEdges: (sel.excludedEdgeIds ?? []).filter((id) => app.doc.edges.some((edge) => edge.id === id)),
       }),
     );
   } else if (sel.type === 'edge' && !app.doc.edges.some((e) => e.id === sel.id)) {

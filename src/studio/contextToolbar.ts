@@ -78,6 +78,7 @@ function selectedElements(sel: SelectionTarget): Element[] {
       for (const id of sel.ids) out.push(q(`.arch-node[data-node-id="${CSS.escape(id)}"]`));
       for (const id of sel.zoneIds ?? []) out.push(q(`.zone-banner[data-zone-id="${CSS.escape(id)}"]`));
       for (const id of sel.notesIds ?? []) out.push(q(`.blueprint-spec[data-notes-id="${CSS.escape(id)}"]`));
+      for (const id of sel.frameIds ?? []) out.push(q(`.frame-box[data-frame-id="${CSS.escape(id)}"] .frame-title-bar`));
       break;
   }
   return out.filter((el): el is Element => el !== null);

@@ -127,6 +127,7 @@ import { addSimulationScenario, renderSimulationEditor } from './inspectorChunk'
 import { withInspectorTransition } from './inspectorTransition';
 import type {
   DiagramDocument,
+  DiagramFrame,
   SelectionTarget,
   DiagramNode,
   DiagramNotesCard,
@@ -187,7 +188,7 @@ import { localizeStaticShortcuts, renderShortcutsHtml } from './commands';
 import { initTooltips } from './tooltips';
 import { renameNotesInline } from './inlineRename';
 import { serializeClip, type Clip } from '../core/clipboard';
-import { frameAndDescendantIds, notesInFrames } from '../core/frameOps';
+import { frameAndDescendantIds, notesInFrames, removeFrame } from '../core/frameOps';
 import { calloutCopiesFor, calloutIdsOn } from '../core/callouts';
 import { isPanGesture, wheelPan, wheelZoomFactor } from './camera';
 import { initCommandPalette, findPaletteCommand } from './palette';
@@ -863,15 +864,28 @@ export function deleteSelected(): void {
     const unlockedNodeIds = sel.ids.filter((id) => !app.doc.nodes.find((n) => n.id === id)?.locked);
     const unlockedZoneIds = (sel.zoneIds ?? []).filter((id) => !app.doc.zones.find((z) => z.id === id)?.locked);
     const unlockedNoteIds = (sel.notesIds ?? []).filter((id) => !app.doc.notesCards.find((c) => c.id === id)?.locked);
+    const unlockedFrameIds = (sel.frameIds ?? []).filter((id) => !app.doc.frames?.find((f) => f.id === id)?.locked);
     const unlockedEdgeIds = sel.edgeIds ?? [];
 
-    if (unlockedNodeIds.length + unlockedZoneIds.length + unlockedNoteIds.length + unlockedEdgeIds.length === 0) {
+    if (
+      unlockedNodeIds.length +
+        unlockedZoneIds.length +
+        unlockedNoteIds.length +
+        unlockedFrameIds.length +
+        unlockedEdgeIds.length ===
+      0
+    ) {
       notify('Selected items are locked');
       return;
     }
 
     pushHistory();
-    const count = unlockedNodeIds.length + unlockedZoneIds.length + unlockedNoteIds.length + unlockedEdgeIds.length;
+    const count =
+      unlockedNodeIds.length +
+      unlockedZoneIds.length +
+      unlockedNoteIds.length +
+      unlockedFrameIds.length +
+      unlockedEdgeIds.length;
     const desc = `${count} ${count === 1 ? 'item' : 'items'}`;
     const idSet = new Set(unlockedNodeIds);
     const zoneIds = new Set(unlockedZoneIds);
@@ -882,6 +896,7 @@ export function deleteSelected(): void {
     app.doc.edges = app.doc.edges.filter((e) => !idSet.has(e.from) && !idSet.has(e.to) && !edgeIds.has(e.id));
     if (zoneIds.size > 0) app.doc.zones = app.doc.zones.filter((zone) => !zoneIds.has(zone.id));
     if (notesIds.size > 0) app.doc.notesCards = app.doc.notesCards.filter((card) => !notesIds.has(card.id));
+    for (const fid of unlockedFrameIds) removeFrame(app.doc, fid);
     dropNodesFromSimulations(idSet);
     setSelection({ type: 'none' });
     renderAll(true);
@@ -942,11 +957,30 @@ export function duplicateSelected(): void {
     tagEnteringNodes([copy.id]);
     notify('Duplicated component');
   } else if (sel.type === 'multi') {
-    const origNodes = app.doc.nodes.filter((n) => sel.ids.includes(n.id));
+    const allFrameIds = new Set<string>();
+    for (const fid of sel.frameIds ?? []) {
+      for (const id of frameAndDescendantIds(app.doc.frames ?? [], fid)) allFrameIds.add(id);
+    }
+    const origFrames = (app.doc.frames ?? []).filter((f) => allFrameIds.has(f.id));
+    const origNodeSet = new Set(sel.ids);
+    for (const n of app.doc.nodes) if (n.frameId && allFrameIds.has(n.frameId)) origNodeSet.add(n.id);
+    const origNodes = app.doc.nodes.filter((n) => origNodeSet.has(n.id));
     const origZones = app.doc.zones.filter((zone) => sel.zoneIds?.includes(zone.id));
-    const origNotes = app.doc.notesCards.filter((card) => sel.notesIds?.includes(card.id));
-    if (origNodes.length + origZones.length + origNotes.length === 0) return;
+    const origNoteSet = new Set(sel.notesIds ?? []);
+    for (const c of notesInFrames(app.doc, allFrameIds)) if (c.variant !== 'callout') origNoteSet.add(c.id);
+    const origNotes = app.doc.notesCards.filter((card) => origNoteSet.has(card.id));
+    if (origNodes.length + origZones.length + origNotes.length + origFrames.length === 0) return;
     pushHistory();
+    const frameMap = new Map(origFrames.map((f) => [f.id, nextUid('frame')]));
+    const newFrameIds: string[] = [];
+    for (const orig of origFrames) {
+      const copy: DiagramFrame = { ...structuredClone(orig), id: frameMap.get(orig.id)!, x: orig.x + 32, y: orig.y + 32 };
+      delete copy.locked;
+      if (orig.parentId && frameMap.has(orig.parentId)) copy.parentId = frameMap.get(orig.parentId);
+      else delete copy.parentId;
+      newFrameIds.push(copy.id);
+      (app.doc.frames ??= []).push(copy);
+    }
     const idMap = new Map<string, string>();
     const newIds: string[] = [];
     for (const orig of origNodes) {
@@ -955,6 +989,11 @@ export function duplicateSelected(): void {
       copy.title = `${orig.title} Copy`;
       copy.x += 32;
       copy.y += 32;
+      if (orig.frameId) {
+        const mappedFrame = frameMap.get(orig.frameId);
+        if (mappedFrame) copy.frameId = mappedFrame;
+        else delete copy.frameId;
+      }
       idMap.set(orig.id, copy.id);
       newIds.push(copy.id);
       app.doc.nodes.push(copy);
@@ -992,10 +1031,10 @@ export function duplicateSelected(): void {
     app.doc.notesCards.push(...followers);
     newNoteIds.push(...followers.map((c) => c.id));
     expandStageToFit(app.doc);
-    setSelection(selectionOfStage({ nodes: newIds, zones: newZoneIds, notes: newNoteIds }));
+    setSelection(selectionOfStage({ nodes: newIds, zones: newZoneIds, notes: newNoteIds, frames: newFrameIds }));
     renderAll(true);
     tagEnteringNodes(newIds);
-    notify(`Duplicated ${newIds.length + newZoneIds.length + newNoteIds.length} items`);
+    notify(`Duplicated ${newIds.length + newZoneIds.length + newNoteIds.length + newFrameIds.length} items`);
   } else if (sel.type === 'zone') {
     const orig = app.doc.zones.find((z) => z.id === sel.id);
     if (!orig) return;
@@ -1034,7 +1073,10 @@ export function duplicateSelected(): void {
 function hasCopyableSelection(): boolean {
   const sel = app.selection;
   if (sel.type === 'node' || sel.type === 'zone' || sel.type === 'notes' || sel.type === 'frame') return true;
-  return sel.type === 'multi' && (sel.ids.length > 0 || (sel.zoneIds?.length ?? 0) > 0 || (sel.notesIds?.length ?? 0) > 0);
+  return (
+    sel.type === 'multi' &&
+    (sel.ids.length > 0 || (sel.zoneIds?.length ?? 0) > 0 || (sel.notesIds?.length ?? 0) > 0 || (sel.frameIds?.length ?? 0) > 0)
+  );
 }
 
 export function copySelection(data?: DataTransfer | null): void {
@@ -1048,14 +1090,19 @@ export function copySelection(data?: DataTransfer | null): void {
   else if (sel.type === 'multi') {
     for (const id of sel.zoneIds ?? []) zoneIds.add(id);
     for (const id of sel.notesIds ?? []) noteIds.add(id);
-    // A multi-selection cannot hold a frame, so a frame goes along when everything in it is selected (and all of
-    // them with Select All), keeping its components owned by it in the paste.
     const doc = app.doc;
+    for (const fid of sel.frameIds ?? []) {
+      const all = frameAndDescendantIds(doc.frames ?? [], fid);
+      for (const id of all) frameIds.add(id);
+      for (const n of doc.nodes) if (n.frameId && all.has(n.frameId)) nodeIds.add(n.id);
+      for (const c of notesInFrames(doc, all)) noteIds.add(c.id);
+    }
     const everything =
       doc.nodes.every((n) => nodeIds.has(n.id)) &&
       doc.zones.every((z) => zoneIds.has(z.id)) &&
       doc.notesCards.every((c) => noteIds.has(c.id));
     for (const f of doc.frames ?? []) {
+      if (frameIds.has(f.id)) continue;
       const inside = frameAndDescendantIds(doc.frames ?? [], f.id);
       const owned = doc.nodes.filter((n) => n.frameId && inside.has(n.frameId));
       if (everything || (owned.length > 0 && owned.every((n) => nodeIds.has(n.id)))) frameIds.add(f.id);
@@ -1126,11 +1173,15 @@ export async function pasteSelection(clipboardText = ''): Promise<void> {
   const newNoteIds = made.notes.map((c) => c.id);
   const topFrames = made.frames.filter((f) => !f.parentId);
   expandStageToFit(doc);
-  if (topFrames.length === 1 && newZoneIds.length === 0) {
+  if (
+    topFrames.length === 1 &&
+    newZoneIds.length === 0 &&
+    made.nodes.every((n) => n.frameId && made.frames.some((f) => f.id === n.frameId))
+  ) {
     // A pasted frame is selected as a frame, the way a duplicated one is.
     setSelection({ type: 'frame', id: topFrames[0].id });
   } else {
-    setSelection(selectionOfStage({ nodes: newIds, zones: newZoneIds, notes: newNoteIds }));
+    setSelection(selectionOfStage({ nodes: newIds, zones: newZoneIds, notes: newNoteIds, frames: made.frames.map((f) => f.id) }));
   }
   renderAll(true);
   tagEnteringNodes(newIds);
@@ -2438,13 +2489,19 @@ export function initEvents(): void {
       const el = zonesLayer.querySelector<HTMLElement>(`.zone-banner[data-zone-id="${CSS.escape(id)}"]`);
       return el && el.offsetHeight > 0 ? el.offsetHeight : null;
     },
+    frameTitleRect: (id) => {
+      const frame = app.doc.frames?.find((f) => f.id === id);
+      const bar = framesLayer.querySelector<HTMLElement>(`.frame-box[data-frame-id="${CSS.escape(id)}"] .frame-title-bar`);
+      if (!frame || !bar || bar.offsetWidth <= 0 || bar.offsetHeight <= 0) return null;
+      return { x: frame.x + bar.offsetLeft, y: frame.y + bar.offsetTop, width: bar.offsetWidth, height: bar.offsetHeight };
+    },
   };
 
   const applyMarqueePreview = (hits: MarqueeHits | null) => {
     const nodeSet = hits ? new Set(hits.nodes) : null;
     const noteSet = hits ? new Set(hits.notes) : null;
     const zoneSet = hits ? new Set(hits.zones) : null;
-    const frameId = hits?.frameId;
+    const frameSet = hits ? new Set(hits.frames) : null;
     for (const el of nodesLayer.querySelectorAll<HTMLElement>('.arch-node')) {
       el.classList.toggle('is-marquee-hit', Boolean(nodeSet?.has(el.dataset.node || '')));
     }
@@ -2455,7 +2512,7 @@ export function initEvents(): void {
       el.classList.toggle('is-marquee-hit', Boolean(zoneSet?.has(el.dataset.zoneId || '')));
     }
     for (const el of framesLayer.querySelectorAll<HTMLElement>('.frame-box')) {
-      el.classList.toggle('is-marquee-hit', Boolean(frameId && el.dataset.frameId === frameId));
+      el.classList.toggle('is-marquee-hit', Boolean(frameSet?.has(el.dataset.frameId || '')));
     }
   };
 

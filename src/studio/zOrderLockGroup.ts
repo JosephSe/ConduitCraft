@@ -72,8 +72,13 @@ export function isSelectionLocked(doc: DiagramDocument, sel: SelectionTarget): b
   }
   if (sel.type === 'frame') return Boolean(doc.frames?.find((f) => f.id === sel.id)?.locked);
   if (sel.type === 'multi') {
-    const selectedNodes = doc.nodes.filter((n) => sel.ids.includes(n.id));
-    return selectedNodes.length > 0 && selectedNodes.every((n) => n.locked);
+    const items = [
+      ...doc.nodes.filter((n) => sel.ids.includes(n.id)),
+      ...doc.zones.filter((z) => sel.zoneIds?.includes(z.id)),
+      ...doc.notesCards.filter((c) => sel.notesIds?.includes(c.id)),
+      ...(doc.frames ?? []).filter((f) => sel.frameIds?.includes(f.id)),
+    ];
+    return items.length > 0 && items.every((item) => item.locked);
   }
   return false;
 }
@@ -109,6 +114,12 @@ export function toggleSelectionLock(doc: DiagramDocument, sel: SelectionTarget):
     }
     for (const card of doc.notesCards) {
       if (sel.notesIds?.includes(card.id)) card.locked = nextLocked;
+    }
+    for (const frame of doc.frames ?? []) {
+      if (sel.frameIds?.includes(frame.id)) {
+        if (nextLocked) frame.locked = true;
+        else delete frame.locked;
+      }
     }
   }
 
