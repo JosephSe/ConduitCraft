@@ -145,6 +145,14 @@
     cursor: grabbing;
   }
 
+  .workspace[data-mode="design"][data-tool="select"] .canvas-viewport {
+    cursor: default;
+  }
+
+  .workspace[data-mode="design"] .canvas-viewport.is-marquee {
+    cursor: crosshair;
+  }
+
   /* Space held: the whole canvas is a pan surface, including components. */
   .canvas-viewport.is-space-pan,
   .canvas-viewport.is-space-pan * {
@@ -640,11 +648,33 @@
     top: calc(var(--my, 0) * 1px);
     width: calc(var(--mw, 0) * 1px);
     height: calc(var(--mh, 0) * 1px);
-    border: 1.5px dashed var(--cc-blue);
+    border: calc(1.5px * var(--inv-zoom, 1)) dashed var(--cc-blue);
     background: var(--cc-blue-soft);
-    border-radius: 0.35rem;
+    border-radius: calc(4px * var(--inv-zoom, 1));
     pointer-events: none;
     z-index: 100001;
+  }
+
+  .arch-node.is-marquee-hit .node-select-hit {
+    outline: 2px solid var(--cc-blue);
+    outline-offset: 2px;
+  }
+
+  .zone-banner.is-marquee-hit,
+  .frame-box.is-marquee-hit {
+    border-radius: 8px;
+    box-shadow: 0 0 0 2px var(--cc-blue);
+  }
+
+  .blueprint-spec.is-marquee-hit {
+    filter: drop-shadow(0 0 1px var(--cc-blue)) drop-shadow(0 0 1px var(--cc-blue));
+  }
+
+  .blueprint-spec.is-text.is-marquee-hit,
+  .blueprint-spec.is-callout.is-marquee-hit {
+    filter: none;
+    outline: 2px solid var(--cc-blue);
+    outline-offset: 2px;
   }
 
   .multi-action-grid {

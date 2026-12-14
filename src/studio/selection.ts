@@ -1,4 +1,6 @@
-import type { DiagramEdge, SelectionTarget } from '../types';
+import type { DiagramDocument, DiagramEdge, SelectionTarget } from '../types';
+import { CALLOUT_DEFAULT_WIDTH, CALLOUT_EST_HEIGHT } from '../core/callouts';
+import { notesCardHeight, notesCardWidth, textLabelRect } from '../core/notesSize';
 
 export interface SelectionChange {
   previous: SelectionTarget;
@@ -386,4 +388,140 @@ export function getActiveEdgeIdsInSelection(
       .map((e) => e.id);
   }
   return [];
+}
+
+export interface MarqueeRect {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+export interface MarqueeHits {
+  nodes: string[];
+  zones: string[];
+  notes: string[];
+  frameId?: string;
+}
+
+export interface MarqueeMeasured {
+  notesSize?: (id: string) => { width: number; height: number } | null;
+  zoneBannerHeight?: (id: string) => number | null;
+}
+
+function rectsIntersect(r: MarqueeRect, x: number, y: number, w: number, h: number): boolean {
+  return x + w >= r.x1 && x <= r.x2 && y + h >= r.y1 && y <= r.y2;
+}
+
+/** Find diagram items intersecting the world-space marquee rectangle. */
+export function marqueeHitsInDoc(
+  doc: Pick<DiagramDocument, 'nodes' | 'zones' | 'notesCards' | 'frames'>,
+  rawRect: MarqueeRect,
+  measured?: MarqueeMeasured,
+): MarqueeHits {
+  const rect: MarqueeRect = {
+    x1: Math.min(rawRect.x1, rawRect.x2),
+    y1: Math.min(rawRect.y1, rawRect.y2),
+    x2: Math.max(rawRect.x1, rawRect.x2),
+    y2: Math.max(rawRect.y1, rawRect.y2),
+  };
+
+  const nodes = doc.nodes
+    .filter((n) => rectsIntersect(rect, n.x, n.y, n.width, n.height))
+    .map((n) => n.id);
+
+  const notes = doc.notesCards
+    .filter((card) => {
+      const m = measured?.notesSize?.(card.id);
+      if (m && m.width > 0 && m.height > 0) {
+        return rectsIntersect(rect, card.x, card.y, m.width, m.height);
+      }
+      if (card.variant === 'text') {
+        const tr = textLabelRect({ ...card, title: card.title ?? '' });
+        return rectsIntersect(rect, tr.x, tr.y, tr.width, tr.height);
+      }
+      if (card.variant === 'callout') {
+        return rectsIntersect(rect, card.x, card.y, card.width ?? CALLOUT_DEFAULT_WIDTH, CALLOUT_EST_HEIGHT);
+      }
+      return rectsIntersect(rect, card.x, card.y, notesCardWidth(card), notesCardHeight(card));
+    })
+    .map((card) => card.id);
+
+  // Only match a swimlane's top banner header so dragging across nodes inside a swimlane doesn't select the lane.
+  const zones = doc.zones
+    .filter((z) => rectsIntersect(rect, z.x, 0, z.width, measured?.zoneBannerHeight?.(z.id) ?? 56))
+    .map((z) => z.id);
+
+  let frameId: string | undefined;
+  if (nodes.length + notes.length + zones.length === 0) {
+    const enclosed = (doc.frames ?? []).filter(
+      (f) => f.x >= rect.x1 && f.x + f.width <= rect.x2 && f.y >= rect.y1 && f.y + f.height <= rect.y2,
+    );
+    if (enclosed.length > 0) {
+      frameId = enclosed[enclosed.length - 1].id;
+    }
+  }
+
+  return { nodes, zones, notes, ...(frameId ? { frameId } : {}) };
+}
+
+function appendUnique(base: readonly string[], extra: readonly string[]): string[] {
+  if (extra.length === 0) return [...base];
+  const seen = new Set(base);
+  const out = [...base];
+  for (const id of extra) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+/** Convert marquee hit results into a SelectionTarget, optionally merging into the current selection. */
+export function selectionFromMarquee(
+  hits: MarqueeHits,
+  additive: boolean,
+  current: SelectionTarget,
+): SelectionTarget {
+  if (!additive) {
+    if (hits.nodes.length + hits.zones.length + hits.notes.length === 0 && hits.frameId) {
+      return { type: 'frame', id: hits.frameId };
+    }
+    return selectionOfStage({ nodes: hits.nodes, zones: hits.zones, notes: hits.notes });
+  }
+
+  let baseNodes: string[] = [];
+  let baseZones: string[] = [];
+  let baseNotes: string[] = [];
+  let baseEdges: string[] = [];
+  let baseExcluded: string[] = [];
+
+  if (current.type === 'node') baseNodes = [current.id];
+  else if (current.type === 'zone') baseZones = [current.id];
+  else if (current.type === 'notes') baseNotes = [current.id];
+  else if (current.type === 'edge') baseEdges = [current.id];
+  else if (current.type === 'multi') {
+    baseNodes = [...current.ids];
+    baseZones = [...(current.zoneIds ?? [])];
+    baseNotes = [...(current.notesIds ?? [])];
+    baseEdges = [...(current.edgeIds ?? [])];
+    baseExcluded = [...(current.excludedEdgeIds ?? [])];
+  }
+
+  const nodes = appendUnique(baseNodes, hits.nodes);
+  const zones = appendUnique(baseZones, hits.zones);
+  const notes = appendUnique(baseNotes, hits.notes);
+
+  if (nodes.length + zones.length + notes.length + baseEdges.length === 0 && baseExcluded.length === 0 && hits.frameId) {
+    return { type: 'frame', id: hits.frameId };
+  }
+
+  return selectionOfStage({
+    nodes,
+    zones,
+    notes,
+    edges: baseEdges,
+    excludedEdges: baseExcluded,
+  });
 }
