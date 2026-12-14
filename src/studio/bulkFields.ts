@@ -12,8 +12,8 @@ import {
   setStatus,
   setWireSync,
   setWireTone,
+  shapeOptionsFor,
 } from '../core/appearance';
-import { NODE_SHAPE_LABELS, NODE_SHAPES } from '../core/nodeStyle';
 import { STREAM_TONE_OPTIONS, kindStencils } from '../templates/presets';
 import type { ComponentStatus, DiagramEdge, DiagramNode, NodeKind, NodeShape, QueueOrdering, StreamTone, WireSync } from '../types';
 import { app, mutateWithHistory } from './state';
@@ -66,34 +66,40 @@ export function mountBulkFields(host: HTMLElement, nodeIds: string[], edgeIds: s
   host.appendChild(heading);
 
   if (nodeIds.length > 0) {
-    host.append(
-      chooser('Kind', kindStencils().map((s) => [s.kind, s.paletteTitle]), (v) => setKind(nodes(), v as NodeKind, app.doc.diagramKind)),
-      chooser('Shape', NODE_SHAPES.map((s) => [s, NODE_SHAPE_LABELS[s]]), (v) => setShape(nodes(), v as NodeShape, app.doc.diagramKind)),
-      chooser('Status', STATUSES, (v) => setStatus(nodes(), (v || undefined) as ComponentStatus | undefined)),
-    );
-    // Queue settings (K1) are offered only when every selected component is a queue.
-    if (nodes().length > 0 && nodes().every((n) => n.kind === 'queue')) {
-      const depth = document.createElement('input');
-      depth.type = 'number';
-      depth.min = '1';
-      depth.max = '9999';
-      depth.step = '1';
-      depth.className = 'field';
-      depth.placeholder = 'Unbounded';
-      depth.setAttribute('aria-label', 'Max depth for the selected queues');
-      depth.addEventListener('change', () => {
-        const n = Math.floor(Number(depth.value));
-        const next = depth.value.trim() === '' || !Number.isFinite(n) ? undefined : n;
-        if (mutateWithHistory(() => setQueueMaxDepth(nodes(), next))) renderAll(true);
-      });
+    const flowchart = app.doc.diagramKind === 'flowchart';
+    const shapes = shapeOptionsFor(app.doc.diagramKind).map((o): [string, string] => [o.shape, o.label]);
+    if (flowchart) {
+      host.append(chooser('Shape', shapes, (v) => setShape(nodes(), v as NodeShape, 'flowchart')));
+    } else {
       host.append(
-        chooser(
-          'Ordering',
-          [['standard', 'Standard'], ['fifo', 'FIFO'], ['priority', 'Priority']],
-          (v) => setQueueOrdering(nodes(), v as QueueOrdering),
-        ),
-        row('Max depth', depth),
+        chooser('Kind', kindStencils().map((s) => [s.kind, s.paletteTitle]), (v) => setKind(nodes(), v as NodeKind, app.doc.diagramKind)),
+        chooser('Shape', shapes, (v) => setShape(nodes(), v as NodeShape, app.doc.diagramKind)),
+        chooser('Status', STATUSES, (v) => setStatus(nodes(), (v || undefined) as ComponentStatus | undefined)),
       );
+      // Queue settings (K1) are offered only when every selected component is a queue.
+      if (nodes().length > 0 && nodes().every((n) => n.kind === 'queue')) {
+        const depth = document.createElement('input');
+        depth.type = 'number';
+        depth.min = '1';
+        depth.max = '9999';
+        depth.step = '1';
+        depth.className = 'field';
+        depth.placeholder = 'Unbounded';
+        depth.setAttribute('aria-label', 'Max depth for the selected queues');
+        depth.addEventListener('change', () => {
+          const n = Math.floor(Number(depth.value));
+          const next = depth.value.trim() === '' || !Number.isFinite(n) ? undefined : n;
+          if (mutateWithHistory(() => setQueueMaxDepth(nodes(), next))) renderAll(true);
+        });
+        host.append(
+          chooser(
+            'Ordering',
+            [['standard', 'Standard'], ['fifo', 'FIFO'], ['priority', 'Priority']],
+            (v) => setQueueOrdering(nodes(), v as QueueOrdering),
+          ),
+          row('Max depth', depth),
+        );
+      }
     }
   }
 

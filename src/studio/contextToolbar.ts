@@ -105,7 +105,7 @@ function selectionHasNodes(): boolean {
   return sel.type === 'node' || (sel.type === 'multi' && sel.ids.length > 0);
 }
 
-function rebuild(host: HTMLElement, ids: string[], withPickers: boolean): void {
+function rebuild(host: HTMLElement, ids: string[], withPickers: boolean, flowchart: boolean): void {
   closePicker();
   host.replaceChildren();
   for (const id of ids) {
@@ -115,11 +115,17 @@ function rebuild(host: HTMLElement, ids: string[], withPickers: boolean): void {
     host.appendChild(button);
   }
   if (withPickers) {
-    for (const [which, label] of [
-      ['colour', 'Colour'],
-      ['kind', 'Kind'],
-      ['shape', 'Shape'],
-    ] as const) {
+    const pickers = flowchart
+      ? ([
+          ['colour', 'Colour'],
+          ['shape', 'Shape'],
+        ] as const)
+      : ([
+          ['colour', 'Colour'],
+          ['kind', 'Kind'],
+          ['shape', 'Shape'],
+        ] as const);
+    for (const [which, label] of pickers) {
       const button = iconButton(label, which === 'colour' ? 'colour' : which === 'kind' ? 'kind' : 'shape');
       button.dataset.picker = which;
       button.setAttribute('aria-haspopup', 'menu');
@@ -159,9 +165,10 @@ function update(): void {
   }
 
   const withPickers = selectionHasNodes();
-  const key = `${app.selection.type}|${ids.join(',')}|${withPickers}`;
+  const flowchart = app.doc.diagramKind === 'flowchart';
+  const key = `${app.selection.type}|${ids.join(',')}|${withPickers}|${flowchart}`;
   if (key !== builtFor) {
-    rebuild(host, ids, withPickers);
+    rebuild(host, ids, withPickers, flowchart);
     builtFor = key;
   }
 
