@@ -64,8 +64,11 @@ import {
   hudSearchInput,
   hudSearchCount,
   btnClearSearch,
+  framesLayer,
   marqueeBox,
   matrixDialog,
+  nodesLayer,
+  notesLayer,
   panelInspector,
   panelSimulations,
   panelTrace,
@@ -79,6 +82,7 @@ import {
   viewport,
   windowDropVeil,
   workspace,
+  zonesLayer,
   zoomReadout,
 } from './dom';
 import {
@@ -154,7 +158,13 @@ import { parseBlueprintJson, serializeBlueprintJson } from '../exporter/blueprin
 import { pageCount } from '../core/pages';
 import { pinchBaseline, pinchTransform, type PinchSample } from './pinch';
 import { FIT_SCALE_MIN, diagramPictureBounds, scenarioPictureBounds, type WorldRect } from './viewportFrame';
-import { selectionOfStage } from './selection';
+import {
+  marqueeHitsInDoc,
+  selectionFromMarquee,
+  selectionOfStage,
+  type MarqueeHits,
+  type MarqueeMeasured,
+} from './selection';
 import {
   deleteActiveDiagram,
   duplicateActiveDiagram,
@@ -196,7 +206,6 @@ import { queueWireDefaults } from '../core/appearance';
 import { initInsightsPanel, orderedInsights } from './insights';
 import { initDockFaces, reviewHintText, TRAFFIC_HINT } from './dockFaces';
 import { initHelp } from './helpPopover';
-import { nodesLayer as chaosNodesLayer } from './dom';
 import { initChaosPreview, setFailures } from './chaos';
 import { applyGroup, applyLockToggle, applyUngroup, applyZOrder } from './zOrderActions';
 import { canGroupSelection } from './zOrderLockGroup';
@@ -2340,7 +2349,7 @@ export function initEvents(): void {
   initInsightsPanel();
   initDockFaces();
   initHelp();
-  initChaosPreview(chaosNodesLayer);
+  initChaosPreview(nodesLayer);
 
   // Smooth Dialog Close & Reset `returnValue` (`dialog` guide)
   const allDialogs = [codeDialog, exportDialog, matrixDialog, settingsDialog];
@@ -2411,11 +2420,55 @@ export function initEvents(): void {
     traceList.replaceChildren();
   });
 
-  // Canvas Background Pan, Shift-Marquee Multi-Select & Deselect
+  // Canvas Background Marquee Multi-Select, Pan & Deselect
   let panDragStart: { x: number; y: number } | null = null;
   let marqueeStartWorld: [number, number] | null = null;
+  let marqueeStartClient: { x: number; y: number } | null = null;
+  let marqueeAdditive = false;
   let panPointerId: number | null = null;
   let panMoved = false;
+  const MARQUEE_DRAG_THRESHOLD_PX = 4;
+
+  const measuredStageLookup: MarqueeMeasured = {
+    notesSize: (id) => {
+      const el = notesLayer.querySelector<HTMLElement>(`.blueprint-spec[data-notes-id="${CSS.escape(id)}"]`);
+      return el && el.offsetWidth > 0 && el.offsetHeight > 0 ? { width: el.offsetWidth, height: el.offsetHeight } : null;
+    },
+    zoneBannerHeight: (id) => {
+      const el = zonesLayer.querySelector<HTMLElement>(`.zone-banner[data-zone-id="${CSS.escape(id)}"]`);
+      return el && el.offsetHeight > 0 ? el.offsetHeight : null;
+    },
+  };
+
+  const applyMarqueePreview = (hits: MarqueeHits | null) => {
+    const nodeSet = hits ? new Set(hits.nodes) : null;
+    const noteSet = hits ? new Set(hits.notes) : null;
+    const zoneSet = hits ? new Set(hits.zones) : null;
+    const frameId = hits?.frameId;
+    for (const el of nodesLayer.querySelectorAll<HTMLElement>('.arch-node')) {
+      el.classList.toggle('is-marquee-hit', Boolean(nodeSet?.has(el.dataset.node || '')));
+    }
+    for (const el of notesLayer.querySelectorAll<HTMLElement>('.blueprint-spec')) {
+      el.classList.toggle('is-marquee-hit', Boolean(noteSet?.has(el.dataset.notesId || '')));
+    }
+    for (const el of zonesLayer.querySelectorAll<HTMLElement>('.zone-banner')) {
+      el.classList.toggle('is-marquee-hit', Boolean(zoneSet?.has(el.dataset.zoneId || '')));
+    }
+    for (const el of framesLayer.querySelectorAll<HTMLElement>('.frame-box')) {
+      el.classList.toggle('is-marquee-hit', Boolean(frameId && el.dataset.frameId === frameId));
+    }
+  };
+
+  const clearMarqueeState = () => {
+    marqueeStartWorld = null;
+    marqueeStartClient = null;
+    marqueeAdditive = false;
+    panPointerId = null;
+    panMoved = false;
+    if (marqueeBox) marqueeBox.hidden = true;
+    viewport.classList.remove('is-marquee');
+    applyMarqueePreview(null);
+  };
 
   // Hold Space to pan from anywhere, even starting on a component. Space is never swallowed, so it still
   // activates a focused button; this only records that it is held.
@@ -2440,7 +2493,8 @@ export function initEvents(): void {
   viewport.addEventListener(
     'pointerdown',
     (e) => {
-      if ((!spaceHeld && app.pointerTool !== 'hand') || e.button !== 0) return;
+      const isMiddlePan = e.button === 1;
+      if (!isMiddlePan && ((!spaceHeld && app.pointerTool !== 'hand') || e.button !== 0)) return;
       // Capture phase, ahead of the component under the pointer, so Space-drag (or the Hand tool) never moves or selects it.
       e.stopImmediatePropagation();
       e.preventDefault();
@@ -2458,7 +2512,7 @@ export function initEvents(): void {
     if (e.button !== 0) return;
     if (
       (e.target as Element).closest(
-        '.arch-node, .zone-banner, .blueprint-spec, .conduit-hit, .conduit-badge-hit, .conduit-waypoint-handle, button',
+        '.arch-node, .zone-banner, .blueprint-spec, .conduit-hit, .conduit-badge-hit, .conduit-waypoint-handle, .frame-title-bar, .frame-resize-handle, button',
       )
     ) {
       return;
@@ -2479,17 +2533,15 @@ export function initEvents(): void {
       return;
     }
 
-    if (e.shiftKey && app.workspaceMode === 'design') {
+    const startMarquee =
+      app.workspaceMode === 'design' &&
+      (e.shiftKey || (app.pointerTool === 'select' && e.pointerType !== 'touch'));
+    if (startMarquee) {
       marqueeStartWorld = screenToWorld(e.clientX, e.clientY);
+      marqueeStartClient = { x: e.clientX, y: e.clientY };
+      marqueeAdditive = e.shiftKey;
       panPointerId = e.pointerId;
       panMoved = false;
-      if (marqueeBox) {
-        marqueeBox.hidden = false;
-        marqueeBox.style.setProperty('--mx', String(marqueeStartWorld[0]));
-        marqueeBox.style.setProperty('--my', String(marqueeStartWorld[1]));
-        marqueeBox.style.setProperty('--mw', '0');
-        marqueeBox.style.setProperty('--mh', '0');
-      }
       viewport.setPointerCapture(e.pointerId);
       return;
     }
@@ -2505,19 +2557,30 @@ export function initEvents(): void {
     if (e.pointerId !== panPointerId || !viewport.hasPointerCapture(e.pointerId)) {
       return;
     }
-    if (marqueeStartWorld) {
+    if (marqueeStartWorld && marqueeStartClient) {
+      if (!panMoved) {
+        if (Math.hypot(e.clientX - marqueeStartClient.x, e.clientY - marqueeStartClient.y) <= MARQUEE_DRAG_THRESHOLD_PX) {
+          return;
+        }
+        panMoved = true;
+        viewport.classList.add('is-marquee');
+        if (marqueeBox) marqueeBox.hidden = false;
+      }
       const [wx, wy] = screenToWorld(e.clientX, e.clientY);
       const x1 = Math.min(marqueeStartWorld[0], wx);
       const y1 = Math.min(marqueeStartWorld[1], wy);
-      const w = Math.abs(wx - marqueeStartWorld[0]);
-      const h = Math.abs(wy - marqueeStartWorld[1]);
-      if (w > 4 || h > 4) panMoved = true;
+      const x2 = Math.max(marqueeStartWorld[0], wx);
+      const y2 = Math.max(marqueeStartWorld[1], wy);
+      const w = x2 - x1;
+      const h = y2 - y1;
       if (marqueeBox) {
         marqueeBox.style.setProperty('--mx', String(x1));
         marqueeBox.style.setProperty('--my', String(y1));
         marqueeBox.style.setProperty('--mw', String(w));
         marqueeBox.style.setProperty('--mh', String(h));
       }
+      const hits = marqueeHitsInDoc(app.doc, { x1, y1, x2, y2 }, measuredStageLookup);
+      applyMarqueePreview(hits);
       return;
     }
     if (!panDragStart) return;
@@ -2534,26 +2597,25 @@ export function initEvents(): void {
   const endPan = (e: PointerEvent) => {
     if (e.pointerId !== panPointerId) return;
     if (marqueeStartWorld) {
+      const startWorld = marqueeStartWorld;
+      const didMove = panMoved;
+      const additive = marqueeAdditive;
+      clearMarqueeState();
+      if (e.type === 'pointercancel') return;
+      if (!didMove) {
+        if (!additive && app.selection.type !== 'none') {
+          app.connectSourceNodeId = null;
+          applySelection({ type: 'none' });
+        }
+        return;
+      }
       const [wx, wy] = screenToWorld(e.clientX, e.clientY);
-      const x1 = Math.min(marqueeStartWorld[0], wx);
-      const y1 = Math.min(marqueeStartWorld[1], wy);
-      const x2 = Math.max(marqueeStartWorld[0], wx);
-      const y2 = Math.max(marqueeStartWorld[1], wy);
-      marqueeStartWorld = null;
-      panPointerId = null;
-      panMoved = false;
-      if (marqueeBox) marqueeBox.hidden = true;
-
-      const hitIds = app.doc.nodes
-        .filter((n) => n.x + n.width >= x1 && n.x <= x2 && n.y + n.height >= y1 && n.y <= y2)
-        .map((n) => n.id);
-      applySelection(
-        hitIds.length > 1
-          ? { type: 'multi', ids: hitIds }
-          : hitIds.length === 1
-            ? { type: 'node', id: hitIds[0] }
-            : { type: 'none' },
+      const hits = marqueeHitsInDoc(
+        app.doc,
+        { x1: startWorld[0], y1: startWorld[1], x2: wx, y2: wy },
+        measuredStageLookup,
       );
+      applySelection(selectionFromMarquee(hits, additive, app.selection));
       return;
     }
 
@@ -2576,11 +2638,8 @@ export function initEvents(): void {
     if (app.multiPointer) return;
     if (panPointerId !== null && e.pointerId !== panPointerId) return;
     panDragStart = null;
-    marqueeStartWorld = null;
-    panPointerId = null;
-    panMoved = false;
+    clearMarqueeState();
     panWithSpace = false;
-    if (marqueeBox) marqueeBox.hidden = true;
     viewport.classList.remove('is-dragging');
   });
 
@@ -2608,10 +2667,7 @@ export function initEvents(): void {
     app.multiPointer = true;
     app.blockPointerClick = true;
     panDragStart = null;
-    marqueeStartWorld = null;
-    panPointerId = null;
-    panMoved = false;
-    if (marqueeBox) marqueeBox.hidden = true;
+    clearMarqueeState();
     viewport.classList.add('is-dragging');
     for (const id of contacts.keys()) {
       try {
@@ -2832,9 +2888,13 @@ export function initEvents(): void {
       if (e.key === 'Escape') {
         // An open More popover owns the key: it closes itself and the selection stays.
         if (document.querySelector('#prop-more-popover:popover-open')) return;
-        // Each press backs out one level: the wire being drawn, then a pending click-to-connect source,
-        // then Connect mode itself, and only then the selection.
-        if (app.activeWireDraft) {
+        // Each press backs out one level: active marquee drag, the wire being drawn, then a pending
+        // click-to-connect source, then Connect mode itself, and only then the selection.
+        if (marqueeStartWorld) {
+          const pid = panPointerId;
+          clearMarqueeState();
+          if (pid !== null && viewport.hasPointerCapture(pid)) viewport.releasePointerCapture(pid);
+        } else if (app.activeWireDraft) {
           app.activeWireDraft.cancel?.();
         } else if (app.connectSourceNodeId) {
           app.connectSourceNodeId = null;

@@ -5,8 +5,10 @@ import {
   getActiveEdgeIdsInSelection,
   includeAllEdgesInSelection,
   isEdgeActiveInSelection,
+  marqueeHitsInDoc,
   normalizeSelection,
   resolveSelectionUpdate,
+  selectionFromMarquee,
   selectionKey,
   selectionOfStage,
   toggleEdgeInSelection,
@@ -14,7 +16,7 @@ import {
   toggleNotesInSelection,
   toggleZoneInSelection,
 } from '../src/studio/selection.ts';
-import type { DiagramEdge, SelectionTarget } from '../src/types.ts';
+import type { DiagramDocument, DiagramEdge, DiagramFrame, DiagramNode, DiagramNotesCard, DiagramZone, SelectionTarget } from '../src/types.ts';
 
 const SAMPLE_EDGES: readonly DiagramEdge[] = [
   {
@@ -223,5 +225,88 @@ describe('selection controller', () => {
     // Unselect notes-1 -> none
     sel = toggleNotesInSelection(sel, 'notes-1');
     assert.deepEqual(sel, { type: 'none' });
+  });
+});
+
+describe('marqueeHitsInDoc & selectionFromMarquee', () => {
+  const makeNode = (id: string, x: number, y: number, width = 120, height = 80): DiagramNode =>
+    ({ id, x, y, width, height }) as DiagramNode;
+
+  const doc: Pick<DiagramDocument, 'nodes' | 'zones' | 'notesCards' | 'frames'> = {
+    nodes: [makeNode('n1', 100, 100), makeNode('n2', 300, 100), makeNode('n3', 600, 400)],
+    zones: [{ id: 'z1', number: '01', title: 'Edge', subtitle: '', x: 80, width: 380 } as DiagramZone],
+    notesCards: [
+      { id: 'note1', title: 'Spec', code: '', x: 100, y: 260, items: [{ title: 'A', text: 'B' }] } as DiagramNotesCard,
+      { id: 'text1', title: 'Async path', code: '', x: 320, y: 280, items: [], variant: 'text' } as DiagramNotesCard,
+      { id: 'call1', title: 'Retry 3x', code: '', x: 500, y: 120, items: [], variant: 'callout', anchorId: 'n2' } as DiagramNotesCard,
+    ],
+    frames: [
+      { id: 'f1', title: 'Outer', x: 60, y: 70, width: 420, height: 260, tone: 'blue' } as DiagramFrame,
+      { id: 'f2', title: 'Empty', x: 760, y: 80, width: 180, height: 140, tone: 'emerald' } as DiagramFrame,
+    ],
+  };
+
+  it('handles forward and reversed marquee rectangles identically', () => {
+    const forward = marqueeHitsInDoc(doc, { x1: 90, y1: 90, x2: 350, y2: 190 });
+    const reversed = marqueeHitsInDoc(doc, { x1: 350, y1: 190, x2: 90, y2: 90 });
+    assert.deepEqual(forward, reversed);
+    assert.deepEqual(forward.nodes, ['n1', 'n2']);
+    assert.deepEqual(forward.zones, []);
+  });
+
+  it('produces none, single node, or multi selection depending on hit count', () => {
+    const empty = marqueeHitsInDoc(doc, { x1: 0, y1: 0, x2: 20, y2: 20 });
+    assert.deepEqual(selectionFromMarquee(empty, false, { type: 'node', id: 'n1' }), { type: 'none' });
+
+    const single = marqueeHitsInDoc(doc, { x1: 95, y1: 95, x2: 150, y2: 150 });
+    assert.deepEqual(selectionFromMarquee(single, false, { type: 'none' }), { type: 'node', id: 'n1' });
+
+    const multi = marqueeHitsInDoc(doc, { x1: 95, y1: 95, x2: 320, y2: 150 });
+    assert.deepEqual(selectionFromMarquee(multi, false, { type: 'none' }), { type: 'multi', ids: ['n1', 'n2'] });
+  });
+
+  it('includes notes cards, text labels, and callouts when intersected', () => {
+    const hits = marqueeHitsInDoc(doc, { x1: 120, y1: 250, x2: 520, y2: 300 });
+    assert.deepEqual(hits.notes, ['note1', 'text1']);
+
+    const calloutHits = marqueeHitsInDoc(doc, { x1: 495, y1: 115, x2: 530, y2: 150 });
+    assert.deepEqual(calloutHits.notes, ['call1']);
+    assert.deepEqual(selectionFromMarquee(calloutHits, false, { type: 'none' }), { type: 'notes', id: 'call1' });
+  });
+
+  it('selects a swimlane only when the marquee hits its top banner, not its column body', () => {
+    const bodyOnly = marqueeHitsInDoc(doc, { x1: 90, y1: 90, x2: 240, y2: 200 });
+    assert.deepEqual(bodyOnly.zones, []);
+
+    const bannerHit = marqueeHitsInDoc(doc, { x1: 90, y1: 10, x2: 200, y2: 40 });
+    assert.deepEqual(bannerHit.zones, ['z1']);
+    assert.deepEqual(selectionFromMarquee(bannerHit, false, { type: 'none' }), { type: 'zone', id: 'z1' });
+  });
+
+  it('selects an enclosed frame only when no nodes, notes, or zones are hit', () => {
+    const withNodesInside = marqueeHitsInDoc(doc, { x1: 50, y1: 60, x2: 500, y2: 350 });
+    assert.equal(withNodesInside.frameId, undefined);
+
+    const emptyFrame = marqueeHitsInDoc(doc, { x1: 750, y1: 70, x2: 950, y2: 230 });
+    assert.equal(emptyFrame.frameId, 'f2');
+    assert.deepEqual(selectionFromMarquee(emptyFrame, false, { type: 'none' }), { type: 'frame', id: 'f2' });
+  });
+
+  it('merges additive Shift+drag selections without duplicates and preserves prior items on empty drag', () => {
+    const initial: SelectionTarget = { type: 'multi', ids: ['n1'], notesIds: ['note1'], edgeIds: ['e1'] };
+    const hitN1AndN2 = marqueeHitsInDoc(doc, { x1: 95, y1: 95, x2: 320, y2: 150 });
+    assert.deepEqual(selectionFromMarquee(hitN1AndN2, true, initial), {
+      type: 'multi',
+      ids: ['n1', 'n2'],
+      notesIds: ['note1'],
+      edgeIds: ['e1'],
+    });
+
+    const empty = marqueeHitsInDoc(doc, { x1: 0, y1: 0, x2: 20, y2: 20 });
+    assert.deepEqual(selectionFromMarquee(empty, true, initial), initial);
+
+    // Additive selection replaces a single-frame selection cleanly
+    const hitN3 = marqueeHitsInDoc(doc, { x1: 590, y1: 390, x2: 650, y2: 430 });
+    assert.deepEqual(selectionFromMarquee(hitN3, true, { type: 'frame', id: 'f1' }), { type: 'node', id: 'n3' });
   });
 });
