@@ -121,3 +121,67 @@ test('live code pane converts pasted Mermaid cleanly', async ({ page }) => {
   await expect(page.locator('.conduit-group')).toHaveCount(1);
   await expect(page.locator('#code-status')).toHaveText('In step with the canvas.');
 });
+
+test('arranges complex Mermaid architecture logically with aligned spine and zero overlaps', async ({ page }) => {
+  await page.goto('/');
+  await runPaletteCommand(page, 'paste mermaid');
+  await expect(page.locator('#code-dialog')).toBeVisible();
+
+  const mermaid = `flowchart TD
+    Client([Web Client]) --> Gate{Auth Check?}
+    Gate -->|No| Reject([HTTP 403])
+    Gate -->|Yes| API[Order API]
+    API -->|Validate JWT token & check scopes| Ledger[(Ledger DB)]
+    subgraph Core Services
+      API
+      Queue[[Event Bus]]
+    end
+    API --> Queue
+    Vault[(Secret Vault)] --> Ledger
+    Queue --> Notify[Notifier]`;
+
+  await page.locator('#code-sync-textarea').fill(mermaid);
+  await page.locator('#btn-apply-code').click();
+  await expect(page.locator('#code-dialog')).toBeHidden();
+
+  const nodes = page.locator('.arch-node');
+  await expect(nodes).toHaveCount(8);
+  await expect(page.locator('#toast-container')).not.toContainText('with warnings');
+
+  const boxes = await nodes.evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        id: el.getAttribute('data-node-id') ?? '',
+        x: r.x,
+        y: r.y,
+        w: r.width,
+        h: r.height,
+        cx: r.x + r.width / 2,
+      };
+    }),
+  );
+
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i];
+      const b = boxes[j];
+      const overlap = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+      expect(overlap, `nodes ${a.id} and ${b.id} must not overlap`).toBe(false);
+    }
+  }
+
+  const byId = new Map(boxes.map((b) => [b.id, b]));
+  const client = byId.get('Client')!;
+  const gate = byId.get('Gate')!;
+  const api = byId.get('API')!;
+  const reject = byId.get('Reject')!;
+  const ledger = byId.get('Ledger')!;
+  const vault = byId.get('Vault')!;
+
+  expect(client.y).toBeLessThan(gate.y);
+  expect(gate.y).toBeLessThan(api.y);
+  expect(api.y).toBeLessThan(ledger.y);
+  expect(vault.y).toBeGreaterThan(gate.y);
+  expect(api.cx).toBeLessThan(reject.cx);
+});

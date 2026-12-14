@@ -37,7 +37,13 @@ import { nodeKeys } from './codeLines';
 import { isKnownNodeShape, normalizeNodeShape, sanitizeIconImage } from './nodeStyle';
 import { flowchartNodeSize } from './diagramKind';
 import { detectedFlowchartPlate, mermaidLooksLikeFlowchart } from './flowchartDetect';
-import { autoLayoutDocument, expandStageToFit, getNodeDimensions } from './layout';
+import { expandStageToFit, getNodeDimensions } from './layout';
+import {
+  layoutSubgraphClusters,
+  layoutSwimlanesIfNeeded,
+  mirrorReversedLayout,
+  smartLayoutMermaid,
+} from './mermaidLayout';
 import {
   cleanMermaidLabel,
   detectUnsupportedMermaidDiagram,
@@ -1217,7 +1223,7 @@ function applySubgraphLevels(
     const saved = new Map<string, [number, number]>();
     for (const n of content.nodes) if (explicitPositions.has(n.id)) saved.set(n.id, [n.x, n.y]);
     if (saved.size < content.nodes.length) {
-      autoLayoutDocument(scratch);
+      smartLayoutMermaid(scratch);
       for (const n of content.nodes) {
         const at = saved.get(n.id);
         if (at) [n.x, n.y] = at;
@@ -1228,294 +1234,6 @@ function applySubgraphLevels(
   const root = levelFor(undefined);
   doc.nodes = root.nodes;
   doc.edges = root.edges;
-}
-
-/** Arrange items (nodes or packed child clusters) topologically along `dir` inside a compact bounding box. */
-function packClusterItems(
-  items: Array<{ key: string; width: number; height: number; move: (x: number, y: number) => void }>,
-  edges: Array<[string, string]>,
-  dir: 'LR' | 'TD',
-  layerGap: number,
-  nodeGap: number,
-  pad: { left: number; top: number; right: number; bottom: number },
-): { width: number; height: number } {
-  if (items.length === 0) return { width: 220, height: 120 };
-  const keys = items.map((it) => it.key);
-  const byKey = new Map(items.map((it) => [it.key, it]));
-  const adj = new Map<string, string[]>(keys.map((k) => [k, []]));
-  for (const [u, v] of edges) {
-    if (u !== v && byKey.has(u) && byKey.has(v)) adj.get(u)!.push(v);
-  }
-  const visited = new Set<string>();
-  const active = new Set<string>();
-  const dagEdges: Array<[string, string]> = [];
-  const dfs = (u: string) => {
-    visited.add(u);
-    active.add(u);
-    for (const v of adj.get(u) ?? []) {
-      if (active.has(v)) continue;
-      dagEdges.push([u, v]);
-      if (!visited.has(v)) dfs(v);
-    }
-    active.delete(u);
-  };
-  for (const k of keys) if (!visited.has(k)) dfs(k);
-
-  const dagAdj = new Map<string, string[]>(keys.map((k) => [k, []]));
-  const indeg = new Map<string, number>(keys.map((k) => [k, 0]));
-  for (const [u, v] of dagEdges) {
-    dagAdj.get(u)!.push(v);
-    indeg.set(v, (indeg.get(v) ?? 0) + 1);
-  }
-  const rank = new Map<string, number>(keys.map((k) => [k, 0]));
-  const q = keys.filter((k) => (indeg.get(k) ?? 0) === 0);
-  while (q.length > 0) {
-    const u = q.shift()!;
-    const r = rank.get(u) ?? 0;
-    for (const v of dagAdj.get(u) ?? []) {
-      if ((rank.get(v) ?? 0) < r + 1) rank.set(v, r + 1);
-      indeg.set(v, (indeg.get(v) ?? 1) - 1);
-      if (indeg.get(v) === 0) q.push(v);
-    }
-  }
-  const cols = new Map<number, typeof items>();
-  for (const it of items) {
-    const r = rank.get(it.key) ?? 0;
-    const list = cols.get(r) ?? [];
-    list.push(it);
-    cols.set(r, list);
-  }
-  const ranks = [...cols.keys()].sort((a, b) => a - b);
-  let maxCross = 0;
-  const colCross = new Map<number, number>();
-  for (const r of ranks) {
-    const list = cols.get(r)!;
-    const cross =
-      list.reduce((s, it) => s + (dir === 'LR' ? it.height : it.width), 0) + Math.max(0, list.length - 1) * nodeGap;
-    colCross.set(r, cross);
-    if (cross > maxCross) maxCross = cross;
-  }
-
-  let cursorMain = dir === 'LR' ? pad.left : pad.top;
-  let maxMain = 0;
-  for (const r of ranks) {
-    const list = cols.get(r)!;
-    const bandMain = Math.max(...list.map((it) => (dir === 'LR' ? it.width : it.height)));
-    const crossOffset = (dir === 'LR' ? pad.top : pad.left) + Math.round((maxCross - colCross.get(r)!) / 2);
-    let cursorCross = crossOffset;
-    for (const it of list) {
-      const x = dir === 'LR' ? Math.round((cursorMain + (bandMain - it.width) / 2) / 16) * 16 : Math.round(cursorCross / 16) * 16;
-      const y = dir === 'LR' ? Math.round(cursorCross / 16) * 16 : Math.round((cursorMain + (bandMain - it.height) / 2) / 16) * 16;
-      it.move(x, y);
-      cursorCross += (dir === 'LR' ? it.height : it.width) + nodeGap;
-    }
-    maxMain = cursorMain + bandMain;
-    cursorMain = maxMain + layerGap;
-  }
-  const width = dir === 'LR' ? maxMain + pad.right : maxCross + pad.left + pad.right;
-  const height = dir === 'LR' ? maxCross + pad.top + pad.bottom : maxMain + pad.bottom;
-  return { width: Math.max(220, Math.round(width)), height: Math.max(120, Math.round(height)) };
-}
-
-/** Cluster-aware layout for Mermaid subgraphs rendered as frames: packs inner clusters first, then arranges top-level frames and free nodes without overlap. */
-function layoutSubgraphClusters(
-  doc: DiagramDocument,
-  subgraphs: ParsedSubgraph[],
-  parsedNodes: Map<string, ParsedMermaidNode>,
-): void {
-  const nodeById = new Map(doc.nodes.map((n) => [n.id, n]));
-  const nodeCluster = new Map<string, string>();
-
-  const packSubgraph = (
-    sg: ParsedSubgraph,
-  ): { width: number; height: number; move: (x: number, y: number) => void; nodeIds: string[] } | null => {
-    const directNodes = doc.nodes.filter((n) => parsedNodes.get(n.id)?.subgraph === sg);
-    const childBoxes = subgraphs
-      .filter((c) => c.parent === sg)
-      .map((c) => ({ sg: c, box: packSubgraph(c) }))
-      .filter((entry): entry is { sg: ParsedSubgraph; box: NonNullable<ReturnType<typeof packSubgraph>> } => Boolean(entry.box));
-
-    if (directNodes.length === 0 && childBoxes.length === 0) return null;
-
-    const offsets = new Map<string, [number, number]>();
-    const allNodeIds: string[] = [];
-    const items: Array<{ key: string; width: number; height: number; move: (x: number, y: number) => void }> = [];
-
-    for (const n of directNodes) {
-      allNodeIds.push(n.id);
-      nodeCluster.set(n.id, n.id);
-      items.push({
-        key: n.id,
-        width: n.width,
-        height: n.height,
-        move: (x, y) => offsets.set(n.id, [x, y]),
-      });
-    }
-    for (const { sg: childSg, box } of childBoxes) {
-      const key = `__sg_${childSg.id}`;
-      for (const nid of box.nodeIds) {
-        allNodeIds.push(nid);
-        nodeCluster.set(nid, key);
-      }
-      items.push({
-        key,
-        width: box.width,
-        height: box.height,
-        move: (x, y) => offsets.set(key, [x, y]),
-      });
-    }
-
-    const memberSet = new Set(allNodeIds);
-    const internalEdges: Array<[string, string]> = [];
-    for (const e of doc.edges) {
-      if (memberSet.has(e.from) && memberSet.has(e.to)) {
-        const kf = nodeCluster.get(e.from);
-        const kt = nodeCluster.get(e.to);
-        if (kf && kt && kf !== kt) internalEdges.push([kf, kt]);
-      }
-    }
-
-    const size = packClusterItems(items, internalEdges, sg.direction ?? doc.direction, 72, 36, {
-      left: 24,
-      top: 60,
-      right: 24,
-      bottom: 24,
-    });
-
-    const move = (ox: number, oy: number) => {
-      for (const n of directNodes) {
-        const [lx, ly] = offsets.get(n.id) ?? [24, 60];
-        n.x = ox + lx;
-        n.y = oy + ly;
-      }
-      for (const { sg: childSg, box } of childBoxes) {
-        const [lx, ly] = offsets.get(`__sg_${childSg.id}`) ?? [24, 60];
-        box.move(ox + lx, oy + ly);
-      }
-    };
-    return { ...size, move, nodeIds: allNodeIds };
-  };
-
-  const rootItems: Array<{ key: string; width: number; height: number; move: (x: number, y: number) => void }> = [];
-  const rootCluster = new Map<string, string>();
-  for (const sg of subgraphs) {
-    if (sg.parent) continue;
-    const box = packSubgraph(sg);
-    if (!box) continue;
-    const key = `__sg_${sg.id}`;
-    for (const nid of box.nodeIds) rootCluster.set(nid, key);
-    rootItems.push({ key, width: box.width, height: box.height, move: box.move });
-  }
-  for (const n of doc.nodes) {
-    if (rootCluster.has(n.id)) continue;
-    rootCluster.set(n.id, n.id);
-    rootItems.push({
-      key: n.id,
-      width: n.width,
-      height: n.height,
-      move: (x, y) => {
-        n.x = x;
-        n.y = y;
-      },
-    });
-  }
-
-  const rootEdges: Array<[string, string]> = [];
-  for (const e of doc.edges) {
-    if (!nodeById.has(e.from) || !nodeById.has(e.to)) continue;
-    const kf = rootCluster.get(e.from);
-    const kt = rootCluster.get(e.to);
-    if (kf && kt && kf !== kt) rootEdges.push([kf, kt]);
-  }
-
-  packClusterItems(rootItems, rootEdges, doc.direction, 96, 48, {
-    left: 72,
-    top: doc.direction === 'LR' ? 196 : 96,
-    right: 72,
-    bottom: 72,
-  });
-}
-
-/** Separate top-level swimlane subgraphs into distinct horizontal bands when auto-layout leaves them overlapping. */
-function packOverlappingSwimlanes(doc: DiagramDocument, subgraphs: ParsedSubgraph[]): void {
-  const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
-  const topLevel = subgraphs
-    .filter((sg) => !sg.parent)
-    .map((sg, idx) => {
-      const members = sg.nodeIds.map((nid) => nodeMap.get(nid)).filter((n): n is DiagramNode => Boolean(n));
-      return { sg, idx, members };
-    })
-    .filter((entry) => entry.members.length > 0);
-  if (topLevel.length < 2) return;
-
-  const spanOf = (members: DiagramNode[]) => {
-    const minX = Math.min(...members.map((m) => m.x));
-    const maxR = Math.max(...members.map((m) => m.x + m.width));
-    const left = Math.max(16, minX - 18);
-    const width = Math.max(180, maxR - minX + 36);
-    return { minX, left, right: left + width };
-  };
-
-  const spans = topLevel.map((entry) => ({ ...entry, ...spanOf(entry.members) }));
-  let hasOverlap = doc.direction === 'TD';
-  if (!hasOverlap) {
-    for (let i = 0; i < spans.length && !hasOverlap; i++) {
-      for (let j = i + 1; j < spans.length; j++) {
-        if (spans[i].left < spans[j].right + 8 && spans[j].left < spans[i].right + 8) {
-          hasOverlap = true;
-          break;
-        }
-      }
-    }
-  }
-  if (!hasOverlap) return;
-
-  spans.sort((a, b) => a.minX - b.minX || a.idx - b.idx);
-  const claimedIds = new Set<string>();
-  let cursorX = 72;
-  for (const entry of spans) {
-    const uniqueMembers = entry.members.filter((m) => !claimedIds.has(m.id));
-    if (uniqueMembers.length === 0) continue;
-    for (const m of uniqueMembers) claimedIds.add(m.id);
-    const curMinX = Math.min(...uniqueMembers.map((m) => m.x));
-    const dx = Math.round((cursorX - curMinX) / 16) * 16;
-    for (const m of uniqueMembers) m.x += dx;
-    const maxR = Math.max(...uniqueMembers.map((m) => m.x + m.width));
-    const zoneRight = Math.max(cursorX - 18 + 180, maxR + 18);
-    cursorX = Math.ceil((zoneRight + 54) / 16) * 16;
-  }
-
-  // Keep ungrouped nodes clear of the packed swimlane bands
-  for (const n of doc.nodes) {
-    if (claimedIds.has(n.id)) continue;
-    if (n.x < cursorX) {
-      const overlapsBand = spans.some((entry) => {
-        const band = spanOf(entry.members);
-        return n.x < band.right + 16 && n.x + n.width > band.left - 16;
-      });
-      if (overlapsBand) {
-        n.x = cursorX;
-        cursorX = Math.ceil((n.x + n.width + 64) / 16) * 16;
-      }
-    }
-  }
-}
-
-function mirrorReversedLayout(doc: DiagramDocument): void {
-  if (doc.nodes.length === 0) return;
-  if (doc.direction === 'LR') {
-    const minX = Math.min(...doc.nodes.map((n) => n.x));
-    const maxR = Math.max(...doc.nodes.map((n) => n.x + n.width));
-    for (const n of doc.nodes) {
-      n.x = Math.max(72, Math.round((minX + maxR - (n.x + n.width)) / 16) * 16);
-    }
-  } else {
-    const minY = Math.min(...doc.nodes.map((n) => n.y));
-    const maxB = Math.max(...doc.nodes.map((n) => n.y + n.height));
-    for (const n of doc.nodes) {
-      n.y = Math.max(96, Math.round((minY + maxB - (n.y + n.height)) / 16) * 16);
-    }
-  }
 }
 
 /** How `subgraph` blocks import: as swimlanes on one canvas (the default) or as levels you drill into (D6). */
@@ -1871,12 +1589,18 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
   if (doc.nodes.length > 0) {
     if (explicitPositions.size === 0) {
       if (effectiveSubgraphs === 'frames' && !levelPlan && parsedMermaid.subgraphs.length > 0 && !explicitFrames) {
-        layoutSubgraphClusters(doc, parsedMermaid.subgraphs, parsedMermaid.nodes);
+        const nodeSubgraph = new Map([...parsedMermaid.nodes.entries()].map(([id, n]) => [id, n.subgraph]));
+        layoutSubgraphClusters(doc, parsedMermaid.subgraphs, nodeSubgraph);
+        if (parsedMermaid.reversed) mirrorReversedLayout(doc);
       } else {
-        autoLayoutDocument(doc);
+        const sgMemberIds =
+          effectiveSubgraphs === 'swimlanes' && !levelPlan && parsedMermaid.subgraphs.length > 0 && !explicitZones
+            ? new Set(parsedMermaid.subgraphs.flatMap((sg) => sg.nodeIds))
+            : undefined;
+        smartLayoutMermaid(doc, sgMemberIds);
         if (parsedMermaid.reversed) mirrorReversedLayout(doc);
         if (effectiveSubgraphs === 'swimlanes' && !levelPlan && parsedMermaid.subgraphs.length > 0 && !explicitZones) {
-          packOverlappingSwimlanes(doc, parsedMermaid.subgraphs);
+          layoutSwimlanesIfNeeded(doc, parsedMermaid.subgraphs);
         }
       }
     } else if (explicitPositions.size < doc.nodes.length) {
@@ -1884,7 +1608,7 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
       for (const n of doc.nodes) {
         if (explicitPositions.has(n.id)) saved.set(n.id, [n.x, n.y]);
       }
-      autoLayoutDocument(doc);
+      smartLayoutMermaid(doc);
       for (const n of doc.nodes) {
         const coords = saved.get(n.id);
         if (coords) {

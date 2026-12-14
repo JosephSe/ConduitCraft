@@ -150,4 +150,185 @@ describe('Mermaid layout and spatial invariants', () => {
     assert.equal(again.doc.nodes.length, doc.nodes.length);
     assert.equal(again.doc.edges.length, doc.edges.length);
   });
+
+  it('pulls late-joining feeders close to their target rank instead of piling at rank 0', () => {
+    const { doc } = importMermaidOrBlueprint(`flowchart LR
+      A[A] --> B[B] --> C[C] --> D[D] --> E[E]
+      Vault[(Vault)] --> D
+      Seed[Seed] --> Config[Config] --> E`);
+
+    assertNoNodeOverlaps(doc, 'late-feeders');
+    const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+    const a = byId.get('A')!;
+    const b = byId.get('B')!;
+    const c = byId.get('C')!;
+    const d = byId.get('D')!;
+    const vault = byId.get('Vault')!;
+    const seed = byId.get('Seed')!;
+    const config = byId.get('Config')!;
+
+    assert.ok(vault.x > b.x, `Vault (${vault.x}) should sit past B (${b.x})`);
+    assert.ok(
+      Math.abs(vault.x - c.x) < Math.abs(vault.x - a.x),
+      `Vault (${vault.x}) should be closer to C (${c.x}) than A (${a.x})`,
+    );
+    assert.ok(seed.x >= b.x, `Seed (${seed.x}) should be pulled past A to >= B (${b.x})`);
+    assert.ok(Math.abs(config.x - d.x) <= 32, `Config (${config.x}) should align with D's rank (${d.x})`);
+  });
+
+  it('minimizes edge crossings across multi-layer tangles and cross-subgraph frames', () => {
+    const { doc } = importMermaidOrBlueprint(`flowchart LR
+      A1[A1] --> B2[B2]
+      A2[A2] --> B1[B1]
+      B1 --> C2[C2]
+      B2 --> C1[C1]`);
+
+    assertNoNodeOverlaps(doc, 'tangle');
+    const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+    const noCross = (u1: string, v1: string, u2: string, v2: string) =>
+      (byId.get(u1)!.y - byId.get(u2)!.y) * (byId.get(v1)!.y - byId.get(v2)!.y) >= 0;
+    assert.ok(noCross('A1', 'B2', 'A2', 'B1'), 'layer 0->1 has zero crossings');
+    assert.ok(noCross('B1', 'C2', 'B2', 'C1'), 'layer 1->2 has zero crossings');
+
+    const crossFrames = importMermaidOrBlueprint(
+      `flowchart TD
+        subgraph Services
+          Auth[Auth Service]
+          Billing[Billing Service]
+        end
+        subgraph Data
+          BillingDB[(Billing DB)]
+          AuthDB[(Auth DB)]
+        end
+        Auth --> AuthDB
+        Billing --> BillingDB`,
+    ).doc;
+
+    assertNoNodeOverlaps(crossFrames, 'cross-subgraph-frames');
+    assertFramesClean(crossFrames, 'cross-subgraph-frames');
+    const fMap = new Map(crossFrames.nodes.map((n) => [n.id, n]));
+    assert.equal(
+      fMap.get('Auth')!.x < fMap.get('Billing')!.x,
+      fMap.get('AuthDB')!.x < fMap.get('BillingDB')!.x,
+      'AuthDB and BillingDB reorder inside Data frame to match Auth and Billing and eliminate crossings',
+    );
+  });
+
+  it('orders Yes/No branches semantically and keeps the happy-path spine straight', () => {
+    const { doc } = importMermaidOrBlueprint(`flowchart TD
+      Start([Start]) --> Check{Valid?}
+      Check -->|No| Err[Log Error]
+      Check -->|Yes| Step1[Step 1] --> Step2[Step 2] --> Step3[Step 3] --> Done([Done])`);
+
+    assertNoNodeOverlaps(doc, 'yes-no-spine');
+    const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+    const cx = (id: string) => byId.get(id)!.x + byId.get(id)!.width / 2;
+
+    assert.ok(byId.get('Step1')!.x < byId.get('Err')!.x, 'Yes branch sits on primary/left side before No branch');
+    assert.ok(Math.abs(cx('Step1') - cx('Step2')) <= 16, `Step1..Step2 spine aligned (${cx('Step1')} vs ${cx('Step2')})`);
+    assert.ok(Math.abs(cx('Step2') - cx('Step3')) <= 16, `Step2..Step3 spine aligned (${cx('Step2')} vs ${cx('Step3')})`);
+    assert.ok(Math.abs(cx('Step3') - cx('Done')) <= 16, `Step3..Done spine aligned (${cx('Step3')} vs ${cx('Done')})`);
+  });
+
+  it('separates disconnected workflows and isolated nodes cleanly into disjoint bands', () => {
+    const { doc } = importMermaidOrBlueprint(`flowchart LR
+      U([User]) --> API[API Gateway] --> DB[(Primary DB)]
+      Cron[Nightly Cron] --> Worker[Batch Worker]
+      NoteA[Audit Note]
+      NoteB[Runbook]`);
+
+    assertNoNodeOverlaps(doc, 'disconnected-workflows');
+    const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+    const bandOf = (ids: string[]) => ({
+      top: Math.min(...ids.map((id) => byId.get(id)!.y)),
+      bottom: Math.max(...ids.map((id) => byId.get(id)!.y + byId.get(id)!.height)),
+    });
+    const mainBand = bandOf(['U', 'API', 'DB']);
+    const secBand = bandOf(['Cron', 'Worker']);
+    const isoBand = bandOf(['NoteA', 'NoteB']);
+
+    assert.ok(
+      mainBand.bottom < secBand.top || secBand.bottom < mainBand.top,
+      'primary and secondary workflows occupy disjoint vertical bands',
+    );
+    assert.ok(
+      mainBand.bottom < isoBand.top || isoBand.bottom < mainBand.top,
+      'isolated nodes do not sit inside the primary workflow band',
+    );
+  });
+
+  it('orders topological swimlanes with ungrouped entry on the left and ungrouped exit on the right', () => {
+    const { doc } = importMermaidOrBlueprint(
+      `flowchart LR
+        User([User]) --> Auth
+        subgraph Core
+          Auth[Auth Service]
+          Billing[Billing Service]
+        end
+        subgraph Storage
+          OrdersDB[(Orders DB)]
+          LedgerDB[(Ledger DB)]
+        end
+        Auth --> LedgerDB
+        Billing --> OrdersDB
+        OrdersDB --> Audit[Audit Log]`,
+      { subgraphs: 'swimlanes' },
+    );
+
+    assertNoNodeOverlaps(doc, 'topo-swimlanes');
+    assertZonesDisjoint(doc, 'topo-swimlanes');
+    const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+    const coreZone = doc.zones.find((z) => z.id === 'Core')!;
+    const storageZone = doc.zones.find((z) => z.id === 'Storage')!;
+    const user = byId.get('User')!;
+    const audit = byId.get('Audit')!;
+
+    assert.ok(user.x + user.width < coreZone.x, `User (${user.x + user.width}) precedes Core (${coreZone.x})`);
+    assert.ok(
+      coreZone.x + coreZone.width < storageZone.x,
+      `Core (${coreZone.x + coreZone.width}) precedes Storage (${storageZone.x})`,
+    );
+    assert.ok(audit.x > storageZone.x + storageZone.width, `Audit (${audit.x}) follows Storage (${storageZone.x + storageZone.width})`);
+  });
+
+  it('mirrors BT and RL subgraphs rendered as frames without frame overlap', () => {
+    const bt = importMermaidOrBlueprint(`flowchart BT
+      subgraph BottomGroup
+        A[Bottom Node]
+      end
+      subgraph TopGroup
+        B[Top Node]
+      end
+      A --> B`).doc;
+
+    assertNoNodeOverlaps(bt, 'bt-frames');
+    assertFramesClean(bt, 'bt-frames');
+    assert.ok(bt.nodes.find((n) => n.id === 'A')!.y > bt.nodes.find((n) => n.id === 'B')!.y, 'A sits below B in BT');
+
+    const rl = importMermaidOrBlueprint(
+      `flowchart RL
+        subgraph RightGroup
+          A[Right Node]
+        end
+        subgraph LeftGroup
+          B[Left Node]
+        end
+        A --> B`,
+      { subgraphs: 'frames' },
+    ).doc;
+
+    assertNoNodeOverlaps(rl, 'rl-frames');
+    assertFramesClean(rl, 'rl-frames');
+    assert.ok(rl.nodes.find((n) => n.id === 'A')!.x > rl.nodes.find((n) => n.id === 'B')!.x, 'A sits right of B in RL');
+  });
+
+  it('expands LR horizontal layer gaps dynamically for long wire labels', () => {
+    const { doc } = importMermaidOrBlueprint(`flowchart LR
+      A[Gateway] -->|Validate JWT token & check scopes| B[Authorizer]`);
+
+    assertNoNodeOverlaps(doc, 'long-label-gap');
+    const a = doc.nodes.find((n) => n.id === 'A')!;
+    const b = doc.nodes.find((n) => n.id === 'B')!;
+    assert.ok(b.x - (a.x + a.width) >= 160, `gap (${b.x - (a.x + a.width)}) expanded for long wire label`);
+  });
 });
