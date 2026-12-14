@@ -310,4 +310,43 @@ describe('layered (ELK) layout', () => {
     const again = await arrange(doc, { direction: 'LR' });
     assert.equal(again.moved, 0, 'edgeless compound frame layout must be idempotent');
   });
+
+  it('places compound start frame on the far left despite external store feeders and return edges, and is idempotent', async () => {
+    const doc = createBlankDocument();
+    const f1 = createFrame('f1', { x: 600, y: 80, width: 420, height: 240 }, 'blue', 'Intake');
+    const f2 = createFrame('f2', { x: 80, y: 80, width: 320, height: 240 }, 'emerald', 'Downstream');
+    doc.frames = [f1, f2];
+
+    const start = createNodeFromStencil('flow-terminal', 640, 120, 0);
+    start.id = 'start';
+    start.title = 'Application Received';
+    start.shape = 'pill';
+    start.frameId = f1.id;
+
+    const proc = createNodeFromStencil('service', 820, 120, 1);
+    proc.id = 'proc';
+    proc.frameId = f1.id;
+
+    const rev = createNodeFromStencil('service', 120, 120, 2);
+    rev.id = 'rev';
+    rev.frameId = f2.id;
+
+    const db = createNodeFromStencil('store', 120, 420, 3);
+    db.id = 'db';
+
+    doc.nodes = [db, rev, proc, start];
+    doc.edges = [
+      createWireEdge(start.id, proc.id),
+      createWireEdge(proc.id, rev.id),
+      createWireEdge(rev.id, proc.id),
+      createWireEdge(db.id, proc.id),
+    ];
+
+    await arrange(doc, { direction: 'LR' });
+    assert.ok(f1.x + f1.width < f2.x, `start frame f1 (${f1.x + f1.width}) sits strictly left of f2 (${f2.x})`);
+    assert.ok(f1.x + f1.width < db.x, `start frame f1 (${f1.x + f1.width}) sits strictly left of store db (${db.x})`);
+
+    const again = await arrange(doc, { direction: 'LR' });
+    assert.equal(again.moved, 0, 'compound start-frame ELK layout must be idempotent');
+  });
 });

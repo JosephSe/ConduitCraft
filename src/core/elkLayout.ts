@@ -48,6 +48,15 @@ const GAPS: Record<LayoutDirection, Record<LayoutSpacing, { layer: number; node:
   TD: { compact: { layer: 64, node: 32 }, comfortable: { layer: 96, node: 56 }, spacious: { layer: 152, node: 88 } },
 };
 const SIDE: Record<Exclude<PortSide, 'auto'>, string> = { top: 'NORTH', right: 'EAST', bottom: 'SOUTH', left: 'WEST' };
+const START_TITLE_RE = /^(start|begin|entry|intake|application\b)|\b(start|begin|received|submitted|initiated|triggered)\b/i;
+
+function nodeEntryTier(node: DiagramDocument['nodes'][number], inDeg: number, outDeg: number): number {
+  if (inDeg > 0 || outDeg === 0) return 2;
+  if (node.kind === 'store' || node.shape === 'bucket') return 3;
+  if (node.shape === 'pill' || node.shape === 'circle' || node.kind === 'actor' || node.kind === 'client' || node.kind === 'scheduler') return 0;
+  return START_TITLE_RE.test(node.title.replace(/<[^>]+>/g, ' ').trim()) ? 1 : 2;
+}
+
 const snap = (n: number): number => Math.round(n / 16) * 16;
 /** The room left between a zone's edge and the components laid out inside it. */
 const ZONE_PAD = 24;
@@ -182,6 +191,21 @@ export async function planElkLayout(doc: DiagramDocument, options: ElkLayoutOpti
     return Boolean(fid && unlockedFrameSet.has(fid));
   });
 
+  const fullIn = new Map<string, number>();
+  const fullOut = new Map<string, number>();
+  for (const e of doc.edges) {
+    if (e.from === e.to || e.route === 'under') continue;
+    fullOut.set(e.from, (fullOut.get(e.from) ?? 0) + 1);
+    fullIn.set(e.to, (fullIn.get(e.to) ?? 0) + 1);
+  }
+  const nodeEntries = new Map(movable.map((n) => [n.id, nodeEntryTier(n, fullIn.get(n.id) ?? 0, fullOut.get(n.id) ?? 0)]));
+  const minEntry = movable.length ? Math.min(...movable.map((n) => nodeEntries.get(n.id)!)) : 2;
+  const primaryStartIds = new Set(
+    minEntry <= 1
+      ? movable.filter((n) => nodeEntries.get(n.id) === minEntry && (fullIn.get(n.id) ?? 0) === 0).map((n) => n.id)
+      : [],
+  );
+
   const wires = doc.edges.filter((e) => e.from !== e.to && e.route !== 'under' && ids.has(e.from) && ids.has(e.to));
   const ports = new Map<string, ElkPort[]>();
   const portFor = (nodeId: string, wireId: string, end: 's' | 't', side: PortSide): string | undefined => {
@@ -200,18 +224,16 @@ export async function planElkLayout(doc: DiagramDocument, options: ElkLayoutOpti
 
   const leafNode = (n: DiagramDocument['nodes'][number]): ElkNode => {
     const own = ports.get(n.id);
+    const isStart = !useZones && primaryStartIds.has(n.id);
+    const opts: Record<string, string> = {};
+    if (own) opts['elk.portConstraints'] = 'FIXED_SIDE';
+    if (partition) opts['elk.partitioning.partition'] = String(zoneOf.get(n.id));
+    if (isStart) opts['elk.layered.layering.layerConstraint'] = 'FIRST_SEPARATE';
     return {
       id: n.id,
       ...sizes.get(n.id)!,
-      ...(own || partition
-        ? {
-            ...(own ? { ports: own } : {}),
-            layoutOptions: {
-              ...(own ? { 'elk.portConstraints': 'FIXED_SIDE' } : {}),
-              ...(partition ? { 'elk.partitioning.partition': String(zoneOf.get(n.id)) } : {}),
-            },
-          }
-        : {}),
+      ...(own ? { ports: own } : {}),
+      ...(Object.keys(opts).length ? { layoutOptions: opts } : {}),
     };
   };
 
@@ -227,6 +249,12 @@ export async function planElkLayout(doc: DiagramDocument, options: ElkLayoutOpti
       list.push(f);
       childFramesOf.set(key, list);
     }
+    const startFrameIds = new Set<string>();
+    for (const sid of primaryStartIds) {
+      for (let fid = nodeFrame.get(sid); fid && unlockedFrameSet.has(fid); fid = frameParent.get(fid)) {
+        startFrameIds.add(fid);
+      }
+    }
     const buildCompound = (f: DiagramFrame): ElkNode | null => {
       const direct = movable.filter((n) => nodeFrame.get(n.id) === f.id).map(leafNode);
       const nested = (childFramesOf.get(f.id) ?? []).map(buildCompound).filter((c): c is ElkNode => Boolean(c));
@@ -239,6 +267,7 @@ export async function planElkLayout(doc: DiagramDocument, options: ElkLayoutOpti
           'elk.padding': framePad,
           'elk.spacing.nodeNode': String(gaps.node),
           'elk.layered.spacing.nodeNodeBetweenLayers': String(gaps.layer),
+          ...(startFrameIds.has(f.id) ? { 'elk.layered.layering.layerConstraint': 'FIRST_SEPARATE' } : {}),
         },
         children: [...nested, ...direct],
       };

@@ -331,4 +331,63 @@ describe('Mermaid layout and spatial invariants', () => {
     const b = doc.nodes.find((n) => n.id === 'B')!;
     assert.ok(b.x - (a.x + a.width) >= 160, `gap (${b.x - (a.x + a.width)}) expanded for long wire label`);
   });
+
+  it('places primary start node alone at rank 0 clear of passive data-store feeders in flat LR and TD flows', () => {
+    const lr = importMermaidOrBlueprint(`flowchart LR
+      HELIOS[(Helios)] --> Check[Run Check]
+      PDS[(PDS)] --> Check
+      Start([Application Received]) --> Check --> Done([Done])`).doc;
+    assertNoNodeOverlaps(lr, 'start-clear-lr');
+    const lrById = new Map(lr.nodes.map((n) => [n.id, n]));
+    assert.ok(lrById.get('Start')!.x + lrById.get('Start')!.width < lrById.get('HELIOS')!.x, 'Start stands clear left of HELIOS');
+    assert.ok(lrById.get('Start')!.x + lrById.get('Start')!.width < lrById.get('PDS')!.x, 'Start stands clear left of PDS');
+
+    const td = importMermaidOrBlueprint(`flowchart TD
+      HELIOS[(Helios)] --> Check[Run Check]
+      PDS[(PDS)] --> Check
+      Start([Application Received]) --> Check --> Done([Done])`).doc;
+    assertNoNodeOverlaps(td, 'start-clear-td');
+    const tdById = new Map(td.nodes.map((n) => [n.id, n]));
+    assert.ok(tdById.get('Start')!.y + tdById.get('Start')!.height < tdById.get('HELIOS')!.y, 'Start stands clear above HELIOS');
+    assert.ok(tdById.get('Start')!.y + tdById.get('Start')!.height < tdById.get('PDS')!.y, 'Start stands clear above PDS');
+  });
+
+  it('places the frame holding the starting point first in LR and TD despite external store feeders and return loops', () => {
+    const mmd = (dir: 'LR' | 'TD') => `flowchart ${dir}
+      subgraph FrameEE["Evidence & Enquiry"]
+        EE1[Review Case] --> EE2[Communicate]
+        EE2 --> PAR1
+      end
+      subgraph FrameDAP["DAP - Application Processing"]
+        A([Application Received]) --> PAR1[+] --> C1[Helios checks] --> ENDPRINT([Passport Printed])
+      end
+      HELIOS[(Helios)] --> C1
+      PDS[(PDS)] --> C1
+      DAPDB[(DAP)] --> C1
+      C1 --> EE1`;
+
+    const lr = importMermaidOrBlueprint(mmd('LR'), { subgraphs: 'frames' }).doc;
+    assertNoNodeOverlaps(lr, 'dap-lr');
+    assertFramesClean(lr, 'dap-lr');
+    const lrDap = lr.frames!.find((f) => f.title === 'DAP - Application Processing')!;
+    const lrEe = lr.frames!.find((f) => f.title === 'Evidence & Enquiry')!;
+    const lrHelios = lr.nodes.find((n) => n.id === 'HELIOS')!;
+    const lrStart = lr.nodes.find((n) => n.id === 'A')!;
+    const lrPar = lr.nodes.find((n) => n.id === 'PAR1')!;
+    assert.ok(lrDap.x + lrDap.width <= lrEe.x, `LR: DAP frame (${lrDap.x + lrDap.width}) sits left of EE (${lrEe.x})`);
+    assert.ok(lrDap.x + lrDap.width <= lrHelios.x, `LR: DAP frame stands clear left of HELIOS (${lrHelios.x})`);
+    assert.ok(lrStart.x + lrStart.width <= lrPar.x, 'LR: Application Received sits first inside DAP');
+
+    const td = importMermaidOrBlueprint(mmd('TD'), { subgraphs: 'frames' }).doc;
+    assertNoNodeOverlaps(td, 'dap-td');
+    assertFramesClean(td, 'dap-td');
+    const tdDap = td.frames!.find((f) => f.title === 'DAP - Application Processing')!;
+    const tdEe = td.frames!.find((f) => f.title === 'Evidence & Enquiry')!;
+    const tdHelios = td.nodes.find((n) => n.id === 'HELIOS')!;
+    const tdStart = td.nodes.find((n) => n.id === 'A')!;
+    const tdPar = td.nodes.find((n) => n.id === 'PAR1')!;
+    assert.ok(tdDap.y + tdDap.height <= tdEe.y, `TD: DAP frame (${tdDap.y + tdDap.height}) sits above EE (${tdEe.y})`);
+    assert.ok(tdDap.y + tdDap.height <= tdHelios.y, `TD: DAP frame stands clear above HELIOS (${tdHelios.y})`);
+    assert.ok(tdStart.y + tdStart.height <= tdPar.y, 'TD: Application Received sits first inside DAP');
+  });
 });

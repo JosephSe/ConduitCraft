@@ -22,6 +22,7 @@ interface Item {
   h: number;
   d: number;
   kind?: NodeKind;
+  entry?: number;
   ext?: number;
   mv: (x: number, y: number) => void;
 }
@@ -54,6 +55,27 @@ const mapOf = <T>(keys: string[], v: () => T) => new Map(keys.map((k) => [k, v()
 const arrMap = <T>(keys: string[]) => mapOf<T[]>(keys, () => []);
 const YES_RE = /^(yes|true|ok|pass|valid|allow|allowed|success|approve|approved|accept|hit|match|continue|next|primary)\b/i;
 const NO_RE = /^(no|false|fail|failed|error|err|reject|rejected|deny|denied|invalid|miss|timeout|cancel|abort|retry|fallback|exception)\b/i;
+const START_TITLE_RE = /^(start|begin|entry|intake|application\b)|\b(start|begin|received|submitted|initiated|triggered)\b/i;
+
+function nodeEntryTier(node: DiagramNode, inDeg: number, outDeg: number): number {
+  if (inDeg > 0 || outDeg === 0) return 2;
+  if (node.kind === 'store' || node.shape === 'bucket') return 3;
+  if (node.shape === 'pill' || node.shape === 'circle' || node.kind === 'actor' || node.kind === 'client' || node.kind === 'scheduler') return 0;
+  const title = node.title.replace(/<[^>]+>/g, ' ').trim();
+  return START_TITLE_RE.test(title) ? 1 : 2;
+}
+
+function computeNodeEntries(doc: DiagramDocument): Map<string, number> {
+  const ids = new Set(doc.nodes.map((n) => n.id));
+  const inDeg = new Map<string, number>();
+  const outDeg = new Map<string, number>();
+  for (const e of doc.edges) {
+    if (e.from === e.to || e.route === 'under' || !ids.has(e.from) || !ids.has(e.to)) continue;
+    outDeg.set(e.from, (outDeg.get(e.from) ?? 0) + 1);
+    inDeg.set(e.to, (inDeg.get(e.to) ?? 0) + 1);
+  }
+  return new Map(doc.nodes.map((n) => [n.id, nodeEntryTier(n, inDeg.get(n.id) ?? 0, outDeg.get(n.id) ?? 0)]));
+}
 
 function packPava(items: INode[], desired: number[], gap: number): number[] {
   const m = items.length;
@@ -94,19 +116,24 @@ function pairCross(up: INode[], lo: INode[], adjDown: Map<string, string[]>): nu
 
 function buildDag(keys: string[], edges: Edge[], itemMap: Map<string, Item>) {
   const keySet = new Set(keys);
+  const startTier = keys.length ? Math.min(...keys.map((k) => itemMap.get(k)!.entry ?? 2)) : 2;
+  const isPrimary = (k: string) => startTier <= 1 && (itemMap.get(k)!.entry ?? 2) === startTier;
   const primIn = mapOf(keys, () => 0);
   const primOut = arrMap<Edge>(keys);
   const sec: Edge[] = [];
   for (const e of edges) {
     if (e.from === e.to || !keySet.has(e.from) || !keySet.has(e.to)) continue;
+    if (isPrimary(e.to) && !isPrimary(e.from)) continue;
     if (e.tone === 'rose' || e.route === 'under') sec.push(e);
     else { primOut.get(e.from)!.push(e); primIn.set(e.to, primIn.get(e.to)! + 1); }
   }
-  const isEntry = (k: string) => { const kd = itemMap.get(k)!.kind; return kd === 'actor' || kd === 'client' || kd === 'scheduler' ? 0 : 1; };
   const roots = [...keys].sort((a, b) => {
+    const pa = isPrimary(a) ? 0 : 1, pb = isPrimary(b) ? 0 : 1;
+    if (pa !== pb) return pa - pb;
     const za = primIn.get(a) ? 1 : 0, zb = primIn.get(b) ? 1 : 0;
     if (za !== zb) return za - zb;
-    const d = za ? (primIn.get(a)! - primOut.get(a)!.length) - (primIn.get(b)! - primOut.get(b)!.length) : isEntry(a) - isEntry(b);
+    const ea = itemMap.get(a)!.entry ?? 2, eb = itemMap.get(b)!.entry ?? 2;
+    const d = za ? (primIn.get(a)! - primOut.get(a)!.length) - (primIn.get(b)! - primOut.get(b)!.length) : ea - eb;
     return d || itemMap.get(a)!.d - itemMap.get(b)!.d;
   });
 
@@ -129,7 +156,7 @@ function buildDag(keys: string[], edges: Edge[], itemMap: Map<string, Item>) {
     }
     return false;
   };
-  for (const e of sec) if (e.route !== 'under' && !canReach(e.to, e.from)) add(e);
+  for (const e of sec) if (e.route !== 'under' && !(isPrimary(e.to) && !isPrimary(e.from)) && !canReach(e.to, e.from)) add(e);
   return [dagEdges, dagOut, dagIn] as const;
 }
 
@@ -177,13 +204,15 @@ function layoutComp(
 ) {
   const itemMap = new Map(compItems.map((it) => [it.k, it]));
   const keys = compItems.map((it) => it.k);
+  const startTier = compItems.length ? Math.min(...compItems.map((it) => it.entry ?? 2)) : 2;
+  const isPrimary = (k: string) => startTier <= 1 && (itemMap.get(k)!.entry ?? 2) === startTier;
   const [dagEdges, dagOut, dagIn] = buildDag(keys, compEdges, itemMap);
   const [topo, rank] = topoRank(keys, dagOut, dagIn);
 
   const pinned = new Map<string, string>();
   if (pinLR && dir === 'LR') {
     for (const it of compItems) {
-      if ((it.kind === 'actor' || it.kind === 'scheduler') && !compEdges.some((e) => e.to === it.k)) {
+      if (!isPrimary(it.k) && (it.kind === 'actor' || it.kind === 'scheduler') && !compEdges.some((e) => e.to === it.k)) {
         const outs = compEdges.filter((e) => e.from === it.k);
         if (outs.length === 1 && (rank.get(outs[0].to) ?? 0) >= 2) pinned.set(it.k, outs[0].to);
       }
@@ -194,7 +223,7 @@ function layoutComp(
   if (blocked) for (const id of blocked) if (rank.has(id)) protRanks.add(rank.get(id)!);
   const feeders = new Set<string>();
   for (const u of topo) {
-    if (pinned.has(u)) continue;
+    if (pinned.has(u) || isPrimary(u)) continue;
     const outs = dagOut.get(u)!.filter((e) => !pinned.has(e.to));
     const ins = dagIn.get(u)!.filter((e) => !pinned.has(e.from));
     if (outs.length && (!ins.length || ins.every((e) => feeders.has(e.from) && dagOut.get(e.from)!.length === 1))) feeders.add(u);
@@ -214,6 +243,10 @@ function layoutComp(
 
   const iMap = new Map<string, INode>();
   const active = compItems.filter((it) => !pinned.has(it.k));
+  const rawMinR = active.length ? Math.min(...active.map((it) => rank.get(it.k)!)) : 0;
+  if (active.some((it) => isPrimary(it.k) && rank.get(it.k) === rawMinR) && active.some((it) => !isPrimary(it.k) && rank.get(it.k) === rawMinR)) {
+    for (const it of active) if (!isPrimary(it.k)) rank.set(it.k, rank.get(it.k)! + 1);
+  }
   const minR = active.length ? Math.min(...active.map((it) => rank.get(it.k)!)) : 0;
   for (const it of active) {
     const r = rank.get(it.k)! - minR;
@@ -440,7 +473,7 @@ function layoutGraph(
     const vals = c.map((x) => x.ext).filter((v): v is number => v !== undefined);
     return vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : undefined;
   };
-  const isEntry = (c: Item[]) => (c.some((it) => !indeg.get(it.k) && (it.kind === 'actor' || it.kind === 'client' || it.kind === 'scheduler')) ? 0 : 1);
+  const isEntry = (c: Item[]) => Math.min(...c.map((it) => it.entry ?? 2));
   comps.sort((a, b) => {
     const ea = avgExt(a), eb = avgExt(b);
     if (ea !== undefined || eb !== undefined) {
@@ -523,8 +556,9 @@ export function smartLayoutMermaid(doc: DiagramDocument, subgraphMemberIds?: Set
   if (!doc.nodes.length) return;
   sizeAll(doc);
   const dir = doc.direction || 'LR';
+  const entries = computeNodeEntries(doc);
   layoutGraph(
-    doc.nodes.map((n, d) => ({ k: n.id, w: n.width, h: n.height, d, kind: n.kind, mv: (x, y) => { n.x = x; n.y = y; } })),
+    doc.nodes.map((n, d) => ({ k: n.id, w: n.width, h: n.height, d, kind: n.kind, entry: entries.get(n.id) ?? 2, mv: (x, y) => { n.x = x; n.y = y; } })),
     doc.edges, dir, dir === 'LR' ? 104 : 96, 56, dir === 'LR' ? [72, 196, 72, 72] : [64, 96, 64, 72],
     dir === 'LR' ? 352 : 840, dir === 'LR' ? 196 : 64, true, true, subgraphMemberIds,
   );
@@ -543,6 +577,7 @@ export function layoutSubgraphClusters(
   const nodeDecl = new Map(doc.nodes.map((n, i) => [n.id, i]));
   const sgDecl = new Map(subgraphs.map((s, i) => [s, i]));
   const dir = doc.direction || 'LR';
+  const entries = computeNodeEntries(doc);
 
   for (const mode of doc.edges.length ? (['none', 'in', 'out'] as const) : (['none'] as const)) {
     const nClust = new Map<string, string>();
@@ -560,13 +595,13 @@ export function layoutSubgraphClusters(
 
       const prev = mode !== 'none' ? boxSpan(ids.map((id) => byId.get(id)!)) : null;
       const [internal, extSum] = groupEdges(doc.edges, new Set(ids), byId, sgDir, mode, nClust);
-      const mkItem = (k: string, w: number, h: number, d: number, kind?: NodeKind): Item => {
+      const mkItem = (k: string, w: number, h: number, d: number, entry: number, kind?: NodeKind): Item => {
         const ex = extSum.get(k);
-        return { k, w, h, d, kind, ext: ex ? ex[0] / ex[1] : undefined, mv: (x, y) => off.set(k, [x, y]) };
+        return { k, w, h, d, kind, entry, ext: ex ? ex[0] / ex[1] : undefined, mv: (x, y) => off.set(k, [x, y]) };
       };
       const items: Item[] = [
-        ...directs.map((n) => mkItem(n.id, n.width, n.height, mode === 'out' ? Math.round(sgDir === 'LR' ? n.y : n.x) : nodeDecl.get(n.id)!, n.kind)),
-        ...kids.map(([c, box]) => mkItem(`__sg_${c.id}`, box[0], box[1], mode === 'out' ? Math.round(Math.min(...box[3].map((id) => (sgDir === 'LR' ? byId.get(id)!.y : byId.get(id)!.x)))) : box[4])),
+        ...directs.map((n) => mkItem(n.id, n.width, n.height, mode === 'out' ? Math.round(sgDir === 'LR' ? n.y : n.x) : nodeDecl.get(n.id)!, entries.get(n.id) ?? 2, n.kind)),
+        ...kids.map(([c, box]) => mkItem(`__sg_${c.id}`, box[0], box[1], mode === 'out' ? Math.round(Math.min(...box[3].map((id) => (sgDir === 'LR' ? byId.get(id)!.y : byId.get(id)!.x)))) : box[4], Math.min(...box[3].map((id) => entries.get(id) ?? 2)))),
       ];
       const [w, h] = layoutGraph(items, internal, sgDir, g.clusterLayer, g.clusterNode, [24, 60, 24, 24], undefined, undefined, false, true);
       const mv = (ox: number, oy: number) => {
@@ -595,12 +630,12 @@ export function layoutSubgraphClusters(
       if (!box) continue;
       const key = `__sg_${sg.id}`;
       for (const nid of box[3]) rootC.set(nid, key);
-      rootItems.push({ k: key, w: box[0], h: box[1], d: box[4], mv: box[2] });
+      rootItems.push({ k: key, w: box[0], h: box[1], d: box[4], entry: Math.min(...box[3].map((id) => entries.get(id) ?? 2)), mv: box[2] });
     }
     for (const n of doc.nodes) {
       if (rootC.has(n.id)) continue;
       rootC.set(n.id, n.id);
-      rootItems.push({ k: n.id, w: n.width, h: n.height, d: nodeDecl.get(n.id)!, kind: n.kind, mv: (x, y) => { n.x = x; n.y = y; } });
+      rootItems.push({ k: n.id, w: n.width, h: n.height, d: nodeDecl.get(n.id)!, kind: n.kind, entry: entries.get(n.id) ?? 2, mv: (x, y) => { n.x = x; n.y = y; } });
     }
     const [rootEdges] = groupEdges(doc.edges, new Set(doc.nodes.map((n) => n.id)), byId, dir, 'none', rootC);
     layoutGraph(rootItems, rootEdges, dir, g.rootLayer, g.rootNode, [72, dir === 'LR' ? 196 : 96, 72, 72], dir === 'LR' ? 352 : 840, dir === 'LR' ? 196 : 64, false, true);
@@ -847,6 +882,7 @@ export function smartAutoLayout(doc: DiagramDocument, options?: AutoLayoutOption
 
   adoptMissingFrameOwnership(doc);
   const { frames, lockedFrames, anchoredFrames } = buildFrameLocks(doc);
+  const entries = computeNodeEntries(doc);
 
   const direction: LayoutDirection = options?.direction ?? doc.direction ?? 'LR';
   const spacing: LayoutSpacing = options?.spacing ?? 'comfortable';
@@ -872,7 +908,7 @@ export function smartAutoLayout(doc: DiagramDocument, options?: AutoLayoutOption
       layoutGraph(
         sel.map((n) => {
           const ex = extSum.get(n.id);
-          return { k: n.id, w: n.width, h: n.height, d: decl.get(n.id)!, kind: n.kind, ext: ex ? ex[0] / ex[1] : undefined, mv: (x, y) => { n.x = x; n.y = y; } };
+          return { k: n.id, w: n.width, h: n.height, d: decl.get(n.id)!, kind: n.kind, entry: entries.get(n.id) ?? 2, ext: ex ? ex[0] / ex[1] : undefined, mv: (x, y) => { n.x = x; n.y = y; } };
         }),
         internal, direction, gaps.layer, gaps.node, direction === 'LR' ? [72, 196, 72, 72] : [64, 96, 64, 72],
         undefined, undefined, false, true,
@@ -967,7 +1003,7 @@ export function smartAutoLayout(doc: DiagramDocument, options?: AutoLayoutOption
         const [w, h] = layoutGraph(
           ms.map((m) => {
             const ex = extSum.get(m.id);
-            return { k: m.id, w: m.width, h: m.height, d: decl.get(m.id)!, kind: m.kind, ext: ex ? ex[0] / ex[1] : undefined, mv: (x, y) => { m.x = x; m.y = y; } };
+            return { k: m.id, w: m.width, h: m.height, d: decl.get(m.id)!, kind: m.kind, entry: entries.get(m.id) ?? 2, ext: ex ? ex[0] / ex[1] : undefined, mv: (x, y) => { m.x = x; m.y = y; } };
           }),
           internal, direction, gaps.cLayer, gaps.cNode, [18, 0, 18, 0], undefined, undefined, false, true,
         );
@@ -1087,7 +1123,7 @@ export function smartAutoLayout(doc: DiagramDocument, options?: AutoLayoutOption
       layoutGraph(
         movable.map((n) => {
           const ex = extSum.get(n.id);
-          return { k: n.id, w: n.width, h: n.height, d: decl.get(n.id)!, kind: n.kind, ext: ex ? ex[0] / ex[1] : undefined, mv: (x, y) => { n.x = x; n.y = y; } };
+          return { k: n.id, w: n.width, h: n.height, d: decl.get(n.id)!, kind: n.kind, entry: entries.get(n.id) ?? 2, ext: ex ? ex[0] / ex[1] : undefined, mv: (x, y) => { n.x = x; n.y = y; } };
         }),
         internal, direction, gaps.layer, gaps.node, direction === 'LR' ? [72, 196, 72, 72] : [64, 96, 64, 72],
         direction === 'LR' ? 352 : 840, direction === 'LR' ? 196 : 64, true, true,
