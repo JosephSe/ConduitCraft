@@ -4,6 +4,7 @@ import type {
   DiagramDocument,
   DiagramEdge,
   DiagramFrame,
+  DiagramKind,
   DiagramNode,
   DiagramNotesCard,
   DiagramPage,
@@ -439,7 +440,7 @@ function extractSections(rawInput: string): {
     const obj = parsed as RawBlueprintMeta;
     Object.assign(mergedMeta, {
       ...obj,
-      nodes: { ...(mergedMeta.nodes || {}), ...(obj.nodes || {}) },
+      ...(mergedMeta.nodes || obj.nodes ? { nodes: { ...(mergedMeta.nodes || {}), ...(obj.nodes || {}) } } : {}),
     });
     void sourceLabel;
   };
@@ -1237,8 +1238,11 @@ function applySubgraphLevels(
 }
 
 /** How `subgraph` blocks import: as swimlanes on one canvas (the default) or as levels you drill into (D6). */
+const MERMAID_FRONTMATTER_KEYS = new Set(['title', 'config', 'displayMode', 'accTitle', 'accDescr']);
+
 export interface ImportOptions {
   subgraphs?: 'swimlanes' | 'levels' | 'frames';
+  defaultDiagramKind?: DiagramKind;
 }
 
 export function importMermaidOrBlueprint(rawInput: string, options: ImportOptions = {}): {
@@ -1247,9 +1251,12 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
   issues: ImportIssue[];
   /** True only when detection chose a flowchart. Explicit YAML, either way, leaves this false. */
   openedAsFlowchart: boolean;
+  /** True when input contains no Blueprint-specific frontmatter/YAML keys (pure Mermaid or Mermaid frontmatter only). */
+  isMermaidOnly: boolean;
 } {
   const extracted = extractSections(rawInput);
   const { meta, mermaidSource } = extracted;
+  const isMermaidOnly = Object.keys(meta).every((k) => MERMAID_FRONTMATTER_KEYS.has(k));
   const issues: ImportIssue[] = [...extracted.issues];
   const doc = createBlankDocument();
 
@@ -1262,7 +1269,7 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
       message: `Mermaid "${unsupported}" diagrams are not supported. ConduitCraft imports Mermaid flowcharts (flowchart / graph).`,
     });
     const warnings = issues.filter((i) => i.level !== 'info').map((i) => (i.line ? `Line ${i.line}: ${i.message}` : i.message));
-    return { doc, warnings, issues, openedAsFlowchart: false };
+    return { doc, warnings, issues, openedAsFlowchart: false, isMermaidOnly };
   }
 
   const parsedMermaid = parseMermaidFlowchart(mermaidSource, extracted.mermaidLineBase, issues);
@@ -1270,8 +1277,9 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
   const explicitFrames = Array.isArray(meta.frames) && meta.frames.length > 0;
   const declaredDiagramKind =
     meta.diagramKind === 'flowchart' ? 'flowchart' : meta.diagramKind === 'architecture' ? 'architecture' : undefined;
-  const detectedFlowchart = declaredDiagramKind === undefined && mermaidLooksLikeFlowchart(mermaidSource);
-  const asFlowchart = declaredDiagramKind === 'flowchart' || detectedFlowchart;
+  const targetFlowchart = declaredDiagramKind === undefined && options.defaultDiagramKind === 'flowchart';
+  const detectedFlowchart = declaredDiagramKind === undefined && !targetFlowchart && mermaidLooksLikeFlowchart(mermaidSource);
+  const asFlowchart = declaredDiagramKind === 'flowchart' || targetFlowchart || detectedFlowchart;
   if (asFlowchart) doc.diagramKind = 'flowchart';
   doc.direction =
     meta.direction?.toUpperCase() === 'TD' || meta.direction?.toUpperCase() === 'TB'
@@ -1427,7 +1435,7 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
     }
 
     const child = importChildLevel((metaNode as Record<string, unknown>).children, id, issues);
-    const plate = detectedFlowchart
+    const plate = (detectedFlowchart || targetFlowchart)
       ? detectedFlowchartPlate({ kind, shape, title, accent })
       : { kind, shape, accent };
     const dims = asFlowchart ? flowchartNodeSize(plate.shape) : getNodeDimensions(plate.kind);
@@ -1802,7 +1810,7 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
   const warnings = issues
     .filter((i) => i.level !== 'info')
     .map((i) => (i.line ? `Line ${i.line}: ${i.message}` : i.message));
-  return { doc, warnings, issues, openedAsFlowchart: detectedFlowchart && doc.nodes.length > 0 };
+  return { doc, warnings, issues, openedAsFlowchart: detectedFlowchart && doc.nodes.length > 0, isMermaidOnly };
 }
 
 /** A nested level or later page, with `diagramKind` taken only from that level. */

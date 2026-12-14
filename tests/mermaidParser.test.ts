@@ -220,4 +220,30 @@ Line 2"] --> B[Next] %% trailing comment
       assert.ok(issues.some((i) => i.level === 'error' && i.code === 'unsupported-mermaid-type'));
     }
   });
+
+  it('reports isMermaidOnly accurately for Mermaid vs Blueprint YAML inputs', () => {
+    const plain = importMermaidOrBlueprint('flowchart LR\n  A[Start] --> B[End]');
+    assert.equal(plain.isMermaidOnly, true);
+
+    const titled = importMermaidOrBlueprint('---\ntitle: Checkout\n---\nflowchart TD\n  A[Start] --> B[End]');
+    assert.equal(titled.isMermaidOnly, true);
+
+    const blueprint = importMermaidOrBlueprint('---\ntitle: Blueprint\nnodes:\n  a:\n    title: Service A\n---\nflowchart LR\n  a --> b');
+    assert.equal(blueprint.isMermaidOnly, false);
+
+    const multipage = importMermaidOrBlueprint('---\ntitle: Multi\npages:\n  - title: Page 2\n    nodes: []\n---\nflowchart LR\n  a --> b');
+    assert.equal(multipage.isMermaidOnly, false);
+  });
+
+  it('honors defaultDiagramKind: flowchart without overriding explicit architecture YAML', () => {
+    const linear = importMermaidOrBlueprint('flowchart LR\n  A[Redis Cache] --> B[Step Two]', { defaultDiagramKind: 'flowchart' });
+    assert.equal(linear.doc.diagramKind, 'flowchart');
+    assert.equal(linear.openedAsFlowchart, false);
+    assert.equal(linear.doc.nodes[0].shape, 'rounded');
+
+    const explicitArch = importMermaidOrBlueprint('---\ndiagramKind: architecture\n---\nflowchart LR\n  A --> B', {
+      defaultDiagramKind: 'flowchart',
+    });
+    assert.equal(explicitArch.doc.diagramKind, undefined);
+  });
 });

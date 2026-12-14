@@ -102,6 +102,7 @@ import {
   panToNodeIfNeeded,
   performUndo,
   pushHistory,
+  replaceCurrentPage,
   replaceFile,
   mutateWithHistory,
   screenToWorld,
@@ -1148,6 +1149,7 @@ export async function applyImportedText(
   fallbackTitle?: string,
   importOptions?: ImportOptions,
   asNewDiagram = false,
+  resetFile = false,
 ): Promise<boolean> {
   const trimmed = rawText.trim();
   if (trimmed.startsWith('{')) {
@@ -1165,7 +1167,7 @@ export async function applyImportedText(
     codeSyncDiagnostics.textContent = `Imported ${parsed.doc.nodes.length} components from Blueprint JSON.`;
     hudStatusTip.textContent = jsonMsg;
     if (asNewDiagram) {
-      void openAsNewDiagram(parsed.doc, jsonMsg, { pickSelection: firstNodeSelection, keepFile: true });
+      void openAsNewDiagram(parsed.doc, jsonMsg, { pickSelection: firstNodeSelection, keepFile: !resetFile });
       return true;
     }
     replaceFile(parsed.doc);
@@ -1187,7 +1189,14 @@ export async function applyImportedText(
     notify(err, { tone: 'error' });
     return false;
   }
-  const { doc: importedDoc, warnings, issues, openedAsFlowchart } = parser.importMermaidOrBlueprint(rawText, importOptions);
+  const multiPage = pageCount(app.pageRoot ?? app.levelRoot ?? app.doc) > 1;
+  const onFlowchartPage = app.doc.diagramKind === 'flowchart';
+  const pageEmpty = app.doc.nodes.length === 0 && app.doc.zones.length === 0 && app.doc.notesCards.length === 0;
+  const effectiveOptions: ImportOptions | undefined =
+    onFlowchartPage && (!asNewDiagram || multiPage || pageEmpty)
+      ? { ...importOptions, defaultDiagramKind: 'flowchart' }
+      : importOptions;
+  const { doc: importedDoc, warnings, issues, openedAsFlowchart, isMermaidOnly } = parser.importMermaidOrBlueprint(rawText, effectiveOptions);
   const formatIssue = (idx = 0): string => {
     const issue = issues[idx];
     if (!issue) return warnings[idx] || '';
@@ -1205,9 +1214,13 @@ export async function applyImportedText(
   if (fallbackTitle && importedDoc.title === 'Imported Architecture') {
     importedDoc.title = fallbackTitle;
   }
+  const intoCurrentPage =
+    isMermaidOnly &&
+    !importedDoc.pages?.length &&
+    (multiPage || (!asNewDiagram && app.pageIndex > 0) || (onFlowchartPage && pageEmpty));
   const finishImport = (message: string): void => {
-    if (asNewDiagram) {
-      void openAsNewDiagram(importedDoc, message, { pickSelection: firstNodeSelection, keepFile: true }).then((opened) => {
+    if (asNewDiagram && !intoCurrentPage) {
+      void openAsNewDiagram(importedDoc, message, { pickSelection: firstNodeSelection, keepFile: !resetFile }).then((opened) => {
         if (opened && openedAsFlowchart) void import('./flowchartNotice').then((m) => m.notifyOpenedAsFlowchart());
       });
       return;
@@ -1215,8 +1228,9 @@ export async function applyImportedText(
     notify(message, { action: { label: 'Undo', onClick: () => performUndo() } });
     if (openedAsFlowchart) void import('./flowchartNotice').then((m) => m.notifyOpenedAsFlowchart());
   };
-  if (!asNewDiagram) {
-    replaceFile(importedDoc);
+  if (intoCurrentPage || !asNewDiagram) {
+    if (intoCurrentPage) replaceCurrentPage(importedDoc);
+    else replaceFile(importedDoc);
     setSelection(firstNodeSelection(app.doc));
     clearSimulation();
     renderAll(true);
@@ -1251,13 +1265,12 @@ export async function applyImportedText(
 }
 
 export async function handleUploadedFile(file: File): Promise<void> {
-  resetActiveFile();
   const text = await file.text();
   const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
   const titleFromFile = baseName
     ? baseName.replace(/\b\w/g, (ch) => ch.toUpperCase())
     : undefined;
-  await importFileText(file.name, text, titleFromFile);
+  await importFileText(file.name, text, titleFromFile, false);
 }
 
 /**
@@ -1265,14 +1278,22 @@ export async function handleUploadedFile(file: File): Promise<void> {
  * routing and the importers load on demand. Everything else is Blueprint JSON, a Blueprint file or Mermaid. If the
  * router cannot load (offline and not cached), the file is read as one of those.
  */
-async function importFileText(fileName: string, text: string, title: string | undefined): Promise<void> {
+async function importFileText(
+  fileName: string,
+  text: string,
+  title: string | undefined,
+  fromNativeOpen = false,
+): Promise<void> {
   try {
     const { routeImportedFile } = await import('./importRouter');
-    if (routeImportedFile(fileName, text, title)) return;
+    if (routeImportedFile(fileName, text, title)) {
+      if (!fromNativeOpen) resetActiveFile();
+      return;
+    }
   } catch {
     // Not available right now: fall through to the built-in formats.
   }
-  await applyImportedText(text, title, undefined, true);
+  await applyImportedText(text, title, undefined, true, !fromNativeOpen);
 }
 
 function downloadUrl(url: string, filename: string): void {
@@ -1888,7 +1909,7 @@ export function initEvents(): void {
           const titleFromFile = baseName
             ? baseName.replace(/\b\w/g, (ch) => ch.toUpperCase())
             : undefined;
-          await importFileText(fileData.name, fileData.content, titleFromFile);
+          await importFileText(fileData.name, fileData.content, titleFromFile, true);
           return;
         }
       } catch (err) {

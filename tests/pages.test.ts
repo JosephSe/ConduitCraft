@@ -8,6 +8,7 @@ import {
   normalizePages,
   pageCount,
   pageList,
+  replacePageContent,
   viewOfPage,
   writePageBack,
 } from '../src/core/pages.ts';
@@ -198,6 +199,50 @@ describe('pages (D10): model', () => {
   it('page 1 uses the default id, so no stored id is needed', () => {
     assert.equal(twoPages().pageId, undefined);
     assert.equal(pageList(twoPages())[0].id, 'page-1');
+  });
+
+  it('replacePageContent replaces only Page 2 while preserving Page 1, file metadata, and Page 2 identity', () => {
+    const doc = twoPages();
+    doc.brand = { name: 'Acme', accent: '#123456', logo: '' };
+    const incoming = createBlankDocument();
+    incoming.title = 'Imported Architecture';
+    incoming.direction = 'TD';
+    incoming.stageWidth = 1800;
+    incoming.stageHeight = 1100;
+    incoming.diagramKind = 'flowchart';
+    incoming.nodes = [node('start', 100, 100), node('done', 100, 260)];
+
+    replacePageContent(doc, 1, incoming);
+
+    assert.equal(doc.title, 'Shop', 'shared document title stays intact');
+    assert.equal(doc.brand.name, 'Acme', 'shared brand stays intact');
+    assert.deepEqual(doc.nodes.map((n) => n.id), ['web', 'api'], 'Page 1 nodes stay untouched');
+    assert.equal(doc.diagramKind, undefined, 'Page 1 keeps architecture kind');
+    assert.equal(doc.pages!.length, 1);
+    assert.equal(doc.pages![0].id, 'data', 'Page 2 keeps its id');
+    assert.equal(doc.pages![0].title, 'Data', 'Page 2 keeps its title');
+    assert.deepEqual(doc.pages![0].nodes.map((n) => n.id), ['start', 'done']);
+    assert.equal(doc.pages![0].diagramKind, 'flowchart');
+    assert.equal(doc.pages![0].stageWidth, 1800);
+  });
+
+  it('replacePageContent replaces Page 1 on a multi-page doc while preserving Page 2 and metadata', () => {
+    const doc = twoPages();
+    const incoming = createBlankDocument();
+    incoming.title = 'New Entry';
+    incoming.direction = 'TD';
+    incoming.stageWidth = 1920;
+    incoming.stageHeight = 1080;
+    incoming.nodes = [node('edge-gw', 120, 120)];
+
+    replacePageContent(doc, 0, incoming);
+
+    assert.equal(doc.title, 'Shop');
+    assert.equal(doc.pageTitle, undefined);
+    assert.deepEqual(doc.nodes.map((n) => n.id), ['edge-gw']);
+    assert.equal(doc.stageWidth, 1920);
+    assert.equal(doc.pages!.length, 1);
+    assert.deepEqual(doc.pages![0].nodes.map((n) => n.id), ['db', 'cache']);
   });
 });
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { dropFile, runPaletteCommand } from './helpers';
+import { dropFile, openLumenRelay, runPaletteCommand } from './helpers';
 
 test('imports complex Mermaid via Code Dialog with zero false warnings and no overlapping nodes', async ({ page }) => {
   await page.goto('/');
@@ -46,7 +46,7 @@ test('imports complex Mermaid via Code Dialog with zero false warnings and no ov
   }
 });
 
-test('replaces file cleanly when importing Mermaid while on a second page', async ({ page }) => {
+test('keeps existing pages intact when importing Mermaid while on a second page', async ({ page }) => {
   await page.goto('/');
   await page.locator('#page-add').click();
   await page.getByRole('menuitem', { name: 'New architecture page' }).click();
@@ -61,7 +61,10 @@ test('replaces file cleanly when importing Mermaid while on a second page', asyn
 
   await expect(page.locator('.arch-node')).toHaveCount(3);
   await expect(page.locator('.conduit-group')).toHaveCount(2);
-  await expect(tabs).toHaveCount(1);
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await tabs.nth(0).click();
+  await expect(page.locator('.arch-node')).toHaveCount(0);
 });
 
 test('drops a TD .mmd file with subgraphs as non-overlapping frames', async ({ page }) => {
@@ -184,4 +187,81 @@ test('arranges complex Mermaid architecture logically with aligned spine and zer
   expect(api.y).toBeLessThan(ledger.y);
   expect(vault.y).toBeGreaterThan(gate.y);
   expect(api.cx).toBeLessThan(reject.cx);
+});
+
+test('dropping a .mmd flowchart onto Page 2 populates Page 2 without removing it or overwriting Page 1', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/');
+  await openLumenRelay(page);
+
+  const page1Count = await page.locator('.arch-node').count();
+  expect(page1Count).toBeGreaterThan(2);
+
+  await page.locator('#page-add').click();
+  await page.getByRole('menuitem', { name: 'New flowchart page' }).click();
+
+  const tabs = page.locator('#page-tabs [role="tab"]');
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.nth(1)).toHaveText('Page 2');
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('html')).toHaveAttribute('data-diagram-kind', 'flowchart');
+  await expect(page.locator('.arch-node')).toHaveCount(0);
+
+  const mermaid = `flowchart TD
+  Start([Begin]) --> Check{Valid?}
+  Check -->|Yes| Process[Handle Order]
+  Check -->|No| Fail([Reject])`;
+  await dropFile(page, 'checkout.mmd', mermaid);
+
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('html')).toHaveAttribute('data-diagram-kind', 'flowchart');
+  await expect(page.locator('.arch-node')).toHaveCount(4);
+  await expect(page.locator('.arch-node', { hasText: 'Handle Order' })).toBeVisible();
+
+  // Page 1 remains intact
+  await tabs.nth(0).click();
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('html')).toHaveAttribute('data-diagram-kind', 'architecture');
+  await expect(page.locator('.arch-node')).toHaveCount(page1Count);
+
+  // Page 2 keeps its imported flowchart, and Ctrl+Z undoes back to empty Page 2
+  await tabs.nth(1).click();
+  await expect(page.locator('.arch-node')).toHaveCount(4);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.arch-node')).toHaveCount(0);
+});
+
+test('pasting Mermaid in the Blueprint dialog while on Page 2 replaces only Page 2', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/');
+  await openLumenRelay(page);
+
+  const page1Count = await page.locator('.arch-node').count();
+  await page.locator('#page-add').click();
+  await page.getByRole('menuitem', { name: 'New flowchart page' }).click();
+
+  const tabs = page.locator('#page-tabs [role="tab"]');
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+
+  await runPaletteCommand(page, 'paste mermaid');
+  await expect(page.locator('#code-dialog')).toBeVisible();
+  await page.locator('#code-sync-textarea').fill('flowchart LR\n  A[Step One] --> B[Step Two] --> C[Done]');
+  await page.locator('#btn-apply-code').click();
+  await expect(page.locator('#code-dialog')).toBeHidden();
+
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('html')).toHaveAttribute('data-diagram-kind', 'flowchart');
+  await expect(page.locator('.arch-node')).toHaveCount(3);
+
+  await tabs.nth(0).click();
+  await expect(page.locator('.arch-node')).toHaveCount(page1Count);
+
+  await tabs.nth(1).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('.arch-node')).toHaveCount(0);
 });

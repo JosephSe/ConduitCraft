@@ -10,7 +10,8 @@ import { indexBlocks, nodeKeys, rangeOfSelection, selectionAtLine, type BlockInd
 import type { ImportIssue } from '../types';
 import { announce } from './a11y';
 import { notify } from './toast';
-import { app, fullDocument, onPagesChange, onSelectionChange, replaceFile, setSelection } from './state';
+import { pageCount } from '../core/pages';
+import { app, fullDocument, onPagesChange, onSelectionChange, replaceCurrentPage, replaceFile, setSelection } from './state';
 import { onInsightsChange } from './insights';
 import { notifyOpenedAsFlowchart } from './flowchartNotice';
 import { renderAll } from './render';
@@ -126,7 +127,11 @@ function applyText(): void {
     setStatus('Nothing to read yet. The canvas is unchanged.', 'warn');
     return;
   }
-  const { doc, issues, openedAsFlowchart } = importMermaidOrBlueprint(text);
+  const wasBlueprint = /^\s*---/.test(text);
+  const { doc, issues, openedAsFlowchart, isMermaidOnly } = importMermaidOrBlueprint(
+    text,
+    !wasBlueprint && app.doc.diagramKind === 'flowchart' ? { defaultDiagramKind: 'flowchart' } : undefined,
+  );
   const errors = issues.filter((i) => i.level === 'error');
   const empty = doc.nodes.length === 0 && doc.zones.length === 0 && doc.notesCards.length === 0;
   const problems = issues.filter((i) => i.level !== 'info');
@@ -141,10 +146,12 @@ function applyText(): void {
     return;
   }
   unapplied = false;
-  const wasBlueprint = /^\s*---/.test(text);
   applying = true;
   try {
-    replaceFile(doc);
+    const intoCurrent =
+      isMermaidOnly && !doc.pages?.length && pageCount(app.pageRoot ?? app.levelRoot ?? app.doc) > 1;
+    if (intoCurrent) replaceCurrentPage(doc);
+    else replaceFile(doc);
     renderAll(true);
     if (openedAsFlowchart) notifyOpenedAsFlowchart();
   } finally {
