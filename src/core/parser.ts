@@ -4,6 +4,7 @@ import type {
   DiagramDocument,
   DiagramEdge,
   DiagramFrame,
+  DiagramKind,
   DiagramNode,
   DiagramNotesCard,
   DiagramPage,
@@ -37,7 +38,22 @@ import { nodeKeys } from './codeLines';
 import { isKnownNodeShape, normalizeNodeShape, sanitizeIconImage } from './nodeStyle';
 import { flowchartNodeSize } from './diagramKind';
 import { detectedFlowchartPlate, mermaidLooksLikeFlowchart } from './flowchartDetect';
-import { autoLayoutDocument, expandStageToFit, getNodeDimensions } from './layout';
+import { expandStageToFit, getNodeDimensions } from './layout';
+import {
+  layoutSubgraphClusters,
+  layoutSwimlanesIfNeeded,
+  mirrorReversedLayout,
+  smartLayoutMermaid,
+} from './mermaidLayout';
+import {
+  cleanMermaidLabel,
+  detectUnsupportedMermaidDiagram,
+  parseBalancedNodeToken,
+  parseConnectorToken,
+  preprocessMermaidStatements,
+  splitAmpersandOutsideLabels,
+  splitEdgeChain,
+} from './mermaidLex';
 
 interface RawNodeMeta {
   kind?: string;
@@ -200,6 +216,7 @@ interface ParsedMermaidEdge {
   tone: StreamTone;
   route: EdgeRouteMode;
   flow?: EdgeFlowMode;
+  invisible?: boolean;
 }
 
 interface ParsedSubgraph {
@@ -207,6 +224,8 @@ interface ParsedSubgraph {
   title: string;
   nodeIds: string[];
   parent?: ParsedSubgraph;
+  direction?: 'LR' | 'TD';
+  tone?: StreamTone;
 }
 
 function normalizeNodeKind(raw: string | undefined, fallback: NodeKind = 'service'): NodeKind {
@@ -264,8 +283,8 @@ function normalizeRouteMode(raw: string | undefined): EdgeRouteMode {
 }
 
 function splitLabelLines(rawLabel: string): { title: string; subtitle: string } {
-  const unquoted = rawLabel.trim().replace(/^"(.*)"$/s, '$1').replace(/^'(.*)'$/s, '$1');
-  const lines = unquoted
+  const cleaned = cleanMermaidLabel(rawLabel);
+  const lines = cleaned
     .split(/<br\s*\/?>|\\n|\n/i)
     .map((s) => s.trim())
     .filter(Boolean);
@@ -374,112 +393,6 @@ export function colorToStreamTone(colorStr: string): StreamTone {
   return 'blue';
 }
 
-function parseSingleNodeToken(token: string): {
-  id: string;
-  label?: string;
-  inferredKind?: NodeKind;
-  shape?: NodeShape;
-  className?: string;
-} | null {
-  let trimmed = token.trim();
-  if (!trimmed) return null;
-
-  let className: string | undefined;
-  const classMatch = trimmed.match(/:::([\w-]+)$/);
-  if (classMatch) {
-    className = classMatch[1];
-    trimmed = trimmed.slice(0, classMatch.index).trim();
-  }
-
-  const shapePatterns: Array<{ regex: RegExp; kind: NodeKind; shape?: NodeShape }> = [
-    // Stadium ([Actor]) or Double Circle (((Actor))) / Circle ((Actor)) -> actor
-    { regex: /^([A-Za-z0-9_.-]+)\s*\(\[([\s\S]+)\]\)$/, kind: 'actor', shape: 'pill' },
-    { regex: /^([A-Za-z0-9_.-]+)\s*\(\(\(([\s\S]+)\)\)\)$/, kind: 'actor', shape: 'circle' },
-    { regex: /^([A-Za-z0-9_.-]+)\s*\(\(([\s\S]+)\)\)$/, kind: 'actor', shape: 'circle' },
-    // Subroutine [[Core]] -> core
-    { regex: /^([A-Za-z0-9_.-]+)\s*\[\[([\s\S]+)\]\]$/, kind: 'core', shape: 'card' },
-    // Database cylinder [(Store)] -> store. The drum is drawn; no outline is stored.
-    { regex: /^([A-Za-z0-9_.-]+)\s*\[\(([\s\S]+)\)\]$/, kind: 'store' },
-    // Hexagon {{Gate}} or Rhombus {Gate} -> gate
-    { regex: /^([A-Za-z0-9_.-]+)\s*\{\{([\s\S]+)\}\}$/, kind: 'gate', shape: 'hexagon' },
-    { regex: /^([A-Za-z0-9_.-]+)\s*\{([\s\S]+)\}$/, kind: 'gate', shape: 'diamond' },
-    // Trapezoid [/Load Balancer\] -> balancer. Listed before the parallelograms so [/Client/] stays a client.
-    { regex: /^([A-Za-z0-9_.-]+)\s*\[\/([\s\S]+)\\\]$/, kind: 'balancer' },
-    // Asymmetric >Client] or Parallelogram [/Client/] -> client
-    { regex: /^([A-Za-z0-9_.-]+)\s*>([\s\S]+)\]$/, kind: 'client', shape: 'asymmetric' },
-    { regex: /^([A-Za-z0-9_.-]+)\s*\[\/([\s\S]+)\/\]$/, kind: 'client', shape: 'card' },
-    { regex: /^([A-Za-z0-9_.-]+)\s*\[\\([\s\S]+)\\\]$/, kind: 'client', shape: 'card' },
-    // Rounded (Event Broker) -> bus
-    { regex: /^([A-Za-z0-9_.-]+)\s*\(([\s\S]+)\)$/, kind: 'bus', shape: 'rounded' },
-    // Standard rectangle [Service] -> service
-    { regex: /^([A-Za-z0-9_.-]+)\s*\[([\s\S]+)\]$/, kind: 'service', shape: 'card' },
-  ];
-
-  for (const { regex, kind, shape } of shapePatterns) {
-    const m = trimmed.match(regex);
-    if (m) {
-      return { id: m[1], label: m[2], inferredKind: kind, shape, className };
-    }
-  }
-
-  const plainId = trimmed.match(/^([A-Za-z0-9_.-]+)$/);
-  if (plainId) {
-    return { id: plainId[1], className };
-  }
-
-  return null;
-}
-
-const EDGE_CONNECTOR_REGEX =
-  /(\s*(?:<==>\s*\|[^|\n]*\||<==>|==\s*[^=\n]+?\s*==[=>]|==>\s*\|[^|\n]*\||==>|===\s*\|[^|\n]*\||===|<-[.]->\s*\|[^|\n]*\||<-[.]->|-\.\s*[^.\n]+?\s*(?:\.->|-[.]-)|-\.->\s*\|[^|\n]*\||-\.->|-[.]-\s*\|[^|\n]*\||-[.]-|<-->\s*\|[^|\n]*\||<-->|--\s*[^-\n>]+?\s*--[->]|-->\s*\|[^|\n]*\||-->|---\s*\|[^|\n]*\||---)\s*)/g;
-
-function parseConnectorToken(rawArrow: string): {
-  label: string;
-  tone: StreamTone;
-  route: EdgeRouteMode;
-  flow: EdgeFlowMode;
-} {
-  const s = rawArrow.trim();
-
-  if (s.startsWith('==') || s.startsWith('<==>') || s.startsWith('===')) {
-    let label = '';
-    const pipeMatch = s.match(/(?:==>|<==>|===)\s*\|([^|]*)\|/);
-    const inlineMatch = s.match(/^==\s*([\s\S]+?)\s*==[=>]$/);
-    if (pipeMatch) label = pipeMatch[1].trim();
-    else if (inlineMatch) label = inlineMatch[1].trim();
-    const flow: EdgeFlowMode =
-      s.includes('<==>') || s === '===' || s.startsWith('===|') || (inlineMatch ? s.endsWith('===') : false)
-        ? 'both'
-        : 'forward';
-    return { label, tone: 'emerald', route: 'auto', flow };
-  }
-
-  if (s.startsWith('-.') || s.startsWith('<-.->') || s.startsWith('-.-')) {
-    let label = '';
-    const pipeMatch = s.match(/(?:-\.->|<-[.]->|-[.]-)\s*\|([^|]*)\|/);
-    const inlineMatch = s.match(/^-\.\s*([\s\S]+?)\s*(?:\.->|-[.]-)$/);
-    if (pipeMatch) label = pipeMatch[1].trim();
-    else if (inlineMatch) label = inlineMatch[1].trim();
-    const flow: EdgeFlowMode =
-      s.includes('<-.->') || s === '-.-' || s.startsWith('-.-|') || (inlineMatch ? s.endsWith('-.-') : false)
-        ? 'both'
-        : 'forward';
-    return { label, tone: 'rose', route: 'auto', flow };
-  }
-
-  let label = '';
-  const pipeMatch = s.match(/(?:-->|<-->|---)\s*\|([^|]*)\|/);
-  const inlineMatch = s.match(/^--\s*([\s\S]+?)\s*--[->]$/);
-  if (pipeMatch) label = pipeMatch[1].trim();
-  else if (inlineMatch) label = inlineMatch[1].trim();
-  const flow: EdgeFlowMode =
-    s.includes('<-->') || s === '---' || s.startsWith('---|') || (inlineMatch ? s.endsWith('---') : false)
-      ? 'both'
-      : 'forward';
-
-  return { label, tone: 'blue', route: 'auto', flow };
-}
-
 function countNewlines(s: string): number {
   let n = 0;
   for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) === 10) n++;
@@ -527,7 +440,7 @@ function extractSections(rawInput: string): {
     const obj = parsed as RawBlueprintMeta;
     Object.assign(mergedMeta, {
       ...obj,
-      nodes: { ...(mergedMeta.nodes || {}), ...(obj.nodes || {}) },
+      ...(mergedMeta.nodes || obj.nodes ? { nodes: { ...(mergedMeta.nodes || {}), ...(obj.nodes || {}) } } : {}),
     });
     void sourceLabel;
   };
@@ -557,14 +470,14 @@ function extractSections(rawInput: string): {
     }
   }
 
-  const codeBlockRegex = /```(yaml|yml|json|mermaid|mmd)\s*\n([\s\S]*?)```/gi;
+  const codeBlockRegex = /(`{3,}|~{3,})[ \t]*(yaml|yml|json|mermaid|mmd)[ \t]*\n([\s\S]*?)\1/gi;
   const mermaidBlocks: string[] = [];
   let mermaidLineBase = bodyLineBase + 1;
   let match: RegExpExecArray | null;
 
   while ((match = codeBlockRegex.exec(text)) !== null) {
-    const lang = match[1].toLowerCase();
-    const content = match[2].trim();
+    const lang = match[2].toLowerCase();
+    const content = match[3].trim();
     const contentStartLine1 = bodyLineBase + countNewlines(text.slice(0, match.index)) + 2;
     if (lang === 'mermaid' || lang === 'mmd') {
       if (mermaidBlocks.length === 0) mermaidLineBase = contentStartLine1;
@@ -601,6 +514,7 @@ function extractSections(rawInput: string): {
     const stripped = text.replace(codeBlockRegex, '').trim();
     if (
       /^(flowchart|graph)\b/im.test(stripped) ||
+      detectUnsupportedMermaidDiagram(stripped) !== null ||
       /-->|==>|-\.->/.test(stripped) ||
       /\[[\s\S]+?\]/.test(stripped)
     ) {
@@ -611,22 +525,36 @@ function extractSections(rawInput: string): {
   return { meta: mergedMeta, mermaidSource, mermaidLineBase, warnings, issues };
 }
 
+function isSubgraphAncestor(candidateParent: ParsedSubgraph, child: ParsedSubgraph | undefined): boolean {
+  for (let cur = child; cur; cur = cur.parent) {
+    if (cur === candidateParent) return true;
+  }
+  return false;
+}
+
 function parseMermaidFlowchart(
   source: string,
   lineBase = 1,
   issues: ImportIssue[] = [],
 ): {
   direction: 'LR' | 'TD';
+  reversed: boolean;
   nodes: Map<string, ParsedMermaidNode>;
   edges: ParsedMermaidEdge[];
   subgraphs: ParsedSubgraph[];
+  accTitle?: string;
 } {
   let direction: 'LR' | 'TD' = 'LR';
+  let reversed = false;
+  let accTitle: string | undefined;
   const nodes = new Map<string, ParsedMermaidNode>();
   const edges: ParsedMermaidEdge[] = [];
   const subgraphs: ParsedSubgraph[] = [];
+  const subgraphById = new Map<string, ParsedSubgraph>();
   const subgraphStack: ParsedSubgraph[] = [];
   const classDefs = new Map<string, { tone: StreamTone }>();
+  const pendingClassNodes: Array<{ id: string; className: string }> = [];
+  const pendingClassSubgraphs: Array<{ sg: ParsedSubgraph; className: string }> = [];
   let defaultLinkTone: StreamTone | undefined;
   let currentLine = lineBase;
 
@@ -644,6 +572,12 @@ function parseMermaidFlowchart(
     return null;
   }
 
+  const addNodeToSubgraphChain = (id: string, sg: ParsedSubgraph) => {
+    for (let cur: ParsedSubgraph | undefined = sg; cur; cur = cur.parent) {
+      if (!cur.nodeIds.includes(id)) cur.nodeIds.push(id);
+    }
+  };
+
   const ensureNode = (
     id: string,
     label?: string,
@@ -654,13 +588,11 @@ function parseMermaidFlowchart(
   ) => {
     const existing = nodes.get(id);
     const activeSubgraph = subgraphStack[subgraphStack.length - 1];
-    if (activeSubgraph && !activeSubgraph.nodeIds.includes(id)) {
-      activeSubgraph.nodeIds.push(id);
-    }
-
     const assignedTone = className && classDefs.has(className) ? classDefs.get(className)!.tone : undefined;
 
     if (!existing) {
+      if (activeSubgraph) addNodeToSubgraphChain(id, activeSubgraph);
+      if (className) pendingClassNodes.push({ id, className });
       const parsedLines = label ? splitLabelLines(label) : { title: id, subtitle: '' };
       nodes.set(id, {
         id,
@@ -674,6 +606,9 @@ function parseMermaidFlowchart(
         subgraph: activeSubgraph,
       });
     } else {
+      if (activeSubgraph && (!existing.subgraph || isSubgraphAncestor(activeSubgraph, existing.subgraph))) {
+        addNodeToSubgraphChain(id, activeSubgraph);
+      }
       if (label && existing.title === existing.id) {
         const parsedLines = splitLabelLines(label);
         existing.title = parsedLines.title;
@@ -700,29 +635,39 @@ function parseMermaidFlowchart(
       }
       if (className && !existing.className) {
         existing.className = className;
+        pendingClassNodes.push({ id, className });
       }
       if (!existing.subgraphTitle && activeSubgraph) {
         existing.subgraphTitle = activeSubgraph.title;
       }
-      if (claim && activeSubgraph && !existing.subgraph) existing.subgraph = activeSubgraph;
+      if ((claim || !existing.subgraph) && activeSubgraph && !existing.subgraph) {
+        existing.subgraph = activeSubgraph;
+      }
     }
   };
 
-  const lines = source.split('\n');
-  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-    currentLine = lineBase + lineIdx;
-    const rawLine = lines[lineIdx];
-    const line = rawLine.trim();
-    if (!line || line.startsWith('%%')) continue;
+  const statements = preprocessMermaidStatements(source, lineBase);
+  for (const stmt of statements) {
+    currentLine = stmt.line;
+    const line = stmt.text.trim();
+    if (!line) continue;
 
-    const dirMatch = line.match(/^(?:flowchart|graph)\s+(LR|RL|TD|TB|BT)\b/i);
+    const dirMatch = line.match(/^(?:flowchart|graph)(?:\s+(LR|RL|TD|TB|BT))?$/i);
     if (dirMatch) {
-      const d = dirMatch[1].toUpperCase();
+      const d = (dirMatch[1] || 'TD').toUpperCase();
       direction = d === 'TD' || d === 'TB' || d === 'BT' ? 'TD' : 'LR';
+      reversed = d === 'RL' || d === 'BT';
       continue;
     }
 
-    const classDefMatch = line.match(/^classDef\s+([A-Za-z0-9_.-]+)\s+([^;]+)/i);
+    const accTitleMatch = line.match(/^accTitle\s*:\s*(.+)$/i);
+    if (accTitleMatch) {
+      accTitle = cleanMermaidLabel(accTitleMatch[1]);
+      continue;
+    }
+    if (/^accDescr\b/i.test(line)) continue;
+
+    const classDefMatch = line.match(/^classDef\s+([A-Za-z0-9_.-]+)\s+(.+)/i);
     if (classDefMatch) {
       const name = classDefMatch[1];
       const stylesStr = classDefMatch[2];
@@ -739,13 +684,20 @@ function parseMermaidFlowchart(
       continue;
     }
 
-    const classMatch = line.match(/^class\s+([^;]+?)\s+([A-Za-z0-9_.-]+)\s*;?$/i);
+    const classMatch = line.match(/^class\s+(.+?)\s+([A-Za-z0-9_.-]+)$/i);
     if (classMatch) {
       const rawIds = classMatch[1].split(',').map((s) => s.trim()).filter(Boolean);
       const className = classMatch[2].trim();
       const def = classDefs.get(className);
       for (const id of rawIds) {
+        const sgTarget = subgraphById.get(id);
+        if (sgTarget && !nodes.has(id)) {
+          if (def) sgTarget.tone = def.tone;
+          else pendingClassSubgraphs.push({ sg: sgTarget, className });
+          continue;
+        }
         ensureNode(id);
+        pendingClassNodes.push({ id, className });
         const n = nodes.get(id);
         if (n && def) {
           n.tone = def.tone;
@@ -763,26 +715,39 @@ function parseMermaidFlowchart(
       continue;
     }
 
-    const styleMatch = line.match(/^style\s+([A-Za-z0-9_.-]+)\s+([^;]+)/i);
+    const styleMatch = line.match(/^style\s+([^\s]+(?:\s*,\s*[^\s]+)*)\s+(.+)/i);
     if (styleMatch) {
-      const id = styleMatch[1];
+      const rawIds = styleMatch[1].split(',').map((s) => s.trim()).filter(Boolean);
       const stylesStr = styleMatch[2];
       const tone = parseStylesToTone(stylesStr);
       if (tone) {
-        ensureNode(id);
-        const n = nodes.get(id);
-        if (n) n.tone = tone;
-        issues.push({
-          level: 'info',
-          code: 'mermaid-style',
-          line: currentLine,
-          message: `Mapped style for node "${id}" to "${tone}" stream tone.`,
-        });
+        for (const id of rawIds) {
+          const sgTarget = subgraphById.get(id);
+          if (sgTarget && !nodes.has(id)) {
+            sgTarget.tone = tone;
+            issues.push({
+              level: 'info',
+              code: 'mermaid-style',
+              line: currentLine,
+              message: `Mapped style for subgraph "${id}" to "${tone}" stream tone.`,
+            });
+            continue;
+          }
+          ensureNode(id);
+          const n = nodes.get(id);
+          if (n) n.tone = tone;
+          issues.push({
+            level: 'info',
+            code: 'mermaid-style',
+            line: currentLine,
+            message: `Mapped style for node "${id}" to "${tone}" stream tone.`,
+          });
+        }
       }
       continue;
     }
 
-    const linkStyleMatch = line.match(/^linkStyle\s+(\d+|default)\s+([^;]+)/i);
+    const linkStyleMatch = line.match(/^linkStyle\s+(default|\d+(?:\s*,\s*\d+)*)\s+(.+)/i);
     if (linkStyleMatch) {
       const target = linkStyleMatch[1].toLowerCase();
       const stylesStr = linkStyleMatch[2];
@@ -794,9 +759,9 @@ function parseMermaidFlowchart(
             edge.tone = tone;
           }
         } else {
-          const idx = parseInt(target, 10);
-          if (edges[idx]) {
-            edges[idx].tone = tone;
+          for (const rawIdx of target.split(',')) {
+            const idx = parseInt(rawIdx.trim(), 10);
+            if (edges[idx]) edges[idx].tone = tone;
           }
         }
         issues.push({
@@ -810,8 +775,8 @@ function parseMermaidFlowchart(
     }
 
     const clickMatch =
-      line.match(/^click\s+([A-Za-z0-9_.-]+)\s+(?:href\s+)?"([^"]+)"/i) ||
-      line.match(/^click\s+([A-Za-z0-9_.-]+)\s+call\s+([A-Za-z0-9_.-]+)/i);
+      line.match(/^click\s+([^\s]+)\s+(?:href\s+)?"([^"]+)"/i) ||
+      line.match(/^click\s+([^\s]+)\s+(?:call\s+)?([A-Za-z0-9_.-]+)(?:\s+"[^"]*")?/i);
     if (clickMatch) {
       const id = clickMatch[1];
       const dest = clickMatch[2];
@@ -832,54 +797,81 @@ function parseMermaidFlowchart(
     const subDirMatch = line.match(/^direction\s+(LR|RL|TD|TB|BT)\b/i);
     if (subDirMatch) {
       const d = subDirMatch[1].toUpperCase();
-      direction = d === 'TD' || d === 'TB' || d === 'BT' ? 'TD' : 'LR';
+      const subDir: 'LR' | 'TD' = d === 'TD' || d === 'TB' || d === 'BT' ? 'TD' : 'LR';
+      const activeSg = subgraphStack[subgraphStack.length - 1];
+      if (activeSg) {
+        activeSg.direction = subDir;
+      } else {
+        direction = subDir;
+        reversed = d === 'RL' || d === 'BT';
+      }
       continue;
     }
 
-    const subMatch = line.match(/^subgraph\s+([^\s[]+)(?:\s*\[([\s\S]+)\])?$/i);
-    if (subMatch) {
-      const rawId = subMatch[1].trim();
-      const rawTitle = (subMatch[2] || rawId).replace(/^"(.*)"$/, '$1').trim();
+    const subBracketMatch = line.match(/^subgraph\s+([^\s[\"]+)\s*\[([\s\S]+)\]$/i);
+    if (subBracketMatch) {
+      const rawId = subBracketMatch[1].trim();
+      const rawTitle = cleanMermaidLabel(subBracketMatch[2]) || rawId;
       const sg: ParsedSubgraph = { id: rawId, title: rawTitle, nodeIds: [], parent: subgraphStack[subgraphStack.length - 1] };
       subgraphs.push(sg);
+      subgraphById.set(sg.id, sg);
       subgraphStack.push(sg);
       continue;
     }
 
     const quotedSubMatch = line.match(/^subgraph\s+"([^"]+)"$/i);
     if (quotedSubMatch) {
-      const title = quotedSubMatch[1].trim();
+      const title = cleanMermaidLabel(quotedSubMatch[1]);
       const sg: ParsedSubgraph = {
-        id: title.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        id: title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'group',
         title,
         nodeIds: [],
         parent: subgraphStack[subgraphStack.length - 1],
       };
       subgraphs.push(sg);
+      subgraphById.set(sg.id, sg);
       subgraphStack.push(sg);
       continue;
     }
 
-    if (/^end\b/i.test(line)) {
-      subgraphStack.pop();
+    const bareSubMatch = line.match(/^subgraph\s+([\s\S]+)$/i);
+    if (bareSubMatch) {
+      const raw = bareSubMatch[1].trim();
+      const id = /\s/.test(raw)
+        ? raw.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'group'
+        : raw;
+      const sg: ParsedSubgraph = {
+        id,
+        title: cleanMermaidLabel(raw) || id,
+        nodeIds: [],
+        parent: subgraphStack[subgraphStack.length - 1],
+      };
+      subgraphs.push(sg);
+      subgraphById.set(sg.id, sg);
+      subgraphStack.push(sg);
       continue;
     }
 
-    const parts = line.split(EDGE_CONNECTOR_REGEX);
-    if (parts.length >= 3) {
-      for (let i = 0; i < parts.length - 2; i += 2) {
-        const leftGroup = parts[i];
-        const connectorRaw = parts[i + 1];
-        const rightGroup = parts[i + 2];
+    if (/^end$/i.test(line)) {
+      if (subgraphStack.length > 0) subgraphStack.pop();
+      continue;
+    }
+
+    const chain = splitEdgeChain(line);
+    if (chain) {
+      for (let i = 0; i < chain.connectors.length; i++) {
+        const leftGroup = chain.nodes[i];
+        const connectorRaw = chain.connectors[i];
+        const rightGroup = chain.nodes[i + 1];
 
         const connector = parseConnectorToken(connectorRaw);
-        const leftRaw = leftGroup.split('&');
-        const rightRaw = rightGroup.split('&');
+        const leftRaw = splitAmpersandOutsideLabels(leftGroup);
+        const rightRaw = splitAmpersandOutsideLabels(rightGroup);
         const leftTokens = leftRaw
-          .map((s) => parseSingleNodeToken(s))
+          .map((s) => parseBalancedNodeToken(s))
           .filter((x): x is NonNullable<typeof x> => x !== null);
         const rightTokens = rightRaw
-          .map((s) => parseSingleNodeToken(s))
+          .map((s) => parseBalancedNodeToken(s))
           .filter((x): x is NonNullable<typeof x> => x !== null);
 
         if (leftTokens.length < leftRaw.length || rightTokens.length < rightRaw.length) {
@@ -913,6 +905,7 @@ function parseMermaidFlowchart(
               tone: wireTone,
               route: connector.route,
               flow: connector.flow,
+              ...(connector.invisible ? { invisible: true } : {}),
             });
           }
         }
@@ -920,7 +913,7 @@ function parseMermaidFlowchart(
       continue;
     }
 
-    const solo = parseSingleNodeToken(line);
+    const solo = parseBalancedNodeToken(line);
     if (solo) {
       ensureNode(solo.id, solo.label, solo.inferredKind, solo.shape, solo.className, true);
     } else {
@@ -933,7 +926,21 @@ function parseMermaidFlowchart(
     }
   }
 
-  return { direction, nodes, edges, subgraphs };
+  // Second pass: resolve classDefs defined after nodes or class directives
+  for (const { id, className } of pendingClassNodes) {
+    const def = classDefs.get(className);
+    const n = nodes.get(id);
+    if (n && def) {
+      if (!n.tone) n.tone = def.tone;
+      if (!n.className) n.className = className;
+    }
+  }
+  for (const { sg, className } of pendingClassSubgraphs) {
+    const def = classDefs.get(className);
+    if (def && !sg.tone) sg.tone = def.tone;
+  }
+
+  return { direction, reversed, nodes, edges, subgraphs, accTitle };
 }
 
 function normalizeMetrics(
@@ -1063,7 +1070,7 @@ function framesFromSubgraphs(
   subgraphs.forEach((sg, index) => {
     const rect = rectOf(sg);
     if (!rect) return;
-    const frame = createFrame(ids.get(sg)!, rect, FRAME_TONES[index % FRAME_TONES.length], sg.title || sg.id);
+    const frame = createFrame(ids.get(sg)!, rect, sg.tone ?? FRAME_TONES[index % FRAME_TONES.length], sg.title || sg.id);
     // A parent that was dropped for being empty leaves the frame at the top level.
     if (sg.parent && rectOf(sg.parent)) frame.parentId = ids.get(sg.parent);
     out.push(frame);
@@ -1217,7 +1224,7 @@ function applySubgraphLevels(
     const saved = new Map<string, [number, number]>();
     for (const n of content.nodes) if (explicitPositions.has(n.id)) saved.set(n.id, [n.x, n.y]);
     if (saved.size < content.nodes.length) {
-      autoLayoutDocument(scratch);
+      smartLayoutMermaid(scratch);
       for (const n of content.nodes) {
         const at = saved.get(n.id);
         if (at) [n.x, n.y] = at;
@@ -1231,8 +1238,11 @@ function applySubgraphLevels(
 }
 
 /** How `subgraph` blocks import: as swimlanes on one canvas (the default) or as levels you drill into (D6). */
+const MERMAID_FRONTMATTER_KEYS = new Set(['title', 'config', 'displayMode', 'accTitle', 'accDescr']);
+
 export interface ImportOptions {
   subgraphs?: 'swimlanes' | 'levels' | 'frames';
+  defaultDiagramKind?: DiagramKind;
 }
 
 export function importMermaidOrBlueprint(rawInput: string, options: ImportOptions = {}): {
@@ -1241,21 +1251,35 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
   issues: ImportIssue[];
   /** True only when detection chose a flowchart. Explicit YAML, either way, leaves this false. */
   openedAsFlowchart: boolean;
+  /** True when input contains no Blueprint-specific frontmatter/YAML keys (pure Mermaid or Mermaid frontmatter only). */
+  isMermaidOnly: boolean;
 } {
   const extracted = extractSections(rawInput);
   const { meta, mermaidSource } = extracted;
+  const isMermaidOnly = Object.keys(meta).every((k) => MERMAID_FRONTMATTER_KEYS.has(k));
   const issues: ImportIssue[] = [...extracted.issues];
-  const parsedMermaid = parseMermaidFlowchart(mermaidSource, extracted.mermaidLineBase, issues);
-  const levelPlan =
-    options.subgraphs === 'levels' && !(Array.isArray(meta.zones) && meta.zones.length > 0)
-      ? planSubgraphLevels(parsedMermaid, issues)
-      : null;
-
   const doc = createBlankDocument();
+
+  const unsupported = detectUnsupportedMermaidDiagram(mermaidSource);
+  if (unsupported) {
+    issues.push({
+      level: 'error',
+      code: 'unsupported-mermaid-type',
+      line: extracted.mermaidLineBase,
+      message: `Mermaid "${unsupported}" diagrams are not supported. ConduitCraft imports Mermaid flowcharts (flowchart / graph).`,
+    });
+    const warnings = issues.filter((i) => i.level !== 'info').map((i) => (i.line ? `Line ${i.line}: ${i.message}` : i.message));
+    return { doc, warnings, issues, openedAsFlowchart: false, isMermaidOnly };
+  }
+
+  const parsedMermaid = parseMermaidFlowchart(mermaidSource, extracted.mermaidLineBase, issues);
+  const explicitZones = Array.isArray(meta.zones) && meta.zones.length > 0;
+  const explicitFrames = Array.isArray(meta.frames) && meta.frames.length > 0;
   const declaredDiagramKind =
     meta.diagramKind === 'flowchart' ? 'flowchart' : meta.diagramKind === 'architecture' ? 'architecture' : undefined;
-  const detectedFlowchart = declaredDiagramKind === undefined && mermaidLooksLikeFlowchart(mermaidSource);
-  const asFlowchart = declaredDiagramKind === 'flowchart' || detectedFlowchart;
+  const targetFlowchart = declaredDiagramKind === undefined && options.defaultDiagramKind === 'flowchart';
+  const detectedFlowchart = declaredDiagramKind === undefined && !targetFlowchart && mermaidLooksLikeFlowchart(mermaidSource);
+  const asFlowchart = declaredDiagramKind === 'flowchart' || targetFlowchart || detectedFlowchart;
   if (asFlowchart) doc.diagramKind = 'flowchart';
   doc.direction =
     meta.direction?.toUpperCase() === 'TD' || meta.direction?.toUpperCase() === 'TB'
@@ -1264,7 +1288,17 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
         ? 'LR'
         : parsedMermaid.direction;
 
+  const effectiveSubgraphs: 'swimlanes' | 'levels' | 'frames' =
+    options.subgraphs ??
+    (doc.direction === 'TD' && parsedMermaid.subgraphs.length > 0 && !explicitZones && !explicitFrames ? 'frames' : 'swimlanes');
+
+  const levelPlan =
+    effectiveSubgraphs === 'levels' && !explicitZones
+      ? planSubgraphLevels(parsedMermaid, issues)
+      : null;
+
   if (meta.title?.trim()) doc.title = meta.title.trim();
+  else if (parsedMermaid.accTitle) doc.title = parsedMermaid.accTitle;
   else doc.title = 'Imported Architecture';
 
   if (meta.systemTag?.trim()) doc.systemTag = meta.systemTag.trim();
@@ -1401,7 +1435,7 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
     }
 
     const child = importChildLevel((metaNode as Record<string, unknown>).children, id, issues);
-    const plate = detectedFlowchart
+    const plate = (detectedFlowchart || targetFlowchart)
       ? detectedFlowchartPlate({ kind, shape, title, accent })
       : { kind, shape, accent };
     const dims = asFlowchart ? flowchartNodeSize(plate.shape) : getNodeDimensions(plate.kind);
@@ -1445,6 +1479,7 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
   const usedOverrides = new Set<number>();
   const rawOverrides = meta.edges || [];
 
+  const invisibleEdgeIds = new Set<string>();
   parsedMermaid.edges.forEach((me, idx) => {
     const overrideIdx = rawOverrides.findIndex(
       (ov, oIdx) => !usedOverrides.has(oIdx) && ov.from === me.from && ov.to === me.to,
@@ -1452,8 +1487,10 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
     const ov = overrideIdx >= 0 ? rawOverrides[overrideIdx] : undefined;
     if (overrideIdx >= 0) usedOverrides.add(overrideIdx);
 
+    const id = ov?.id || `edge-${idx + 1}-${me.from}-${me.to}`;
+    if (me.invisible && !ov) invisibleEdgeIds.add(id);
     edges.push({
-      id: ov?.id || `edge-${idx + 1}-${me.from}-${me.to}`,
+      id,
       from: me.from,
       to: me.to,
       sourcePort: normalizePortSide(ov?.sourcePort),
@@ -1559,13 +1596,27 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
   // Layout nodes that do not have explicit [x, y] coordinates
   if (doc.nodes.length > 0) {
     if (explicitPositions.size === 0) {
-      autoLayoutDocument(doc);
+      if (effectiveSubgraphs === 'frames' && !levelPlan && parsedMermaid.subgraphs.length > 0 && !explicitFrames) {
+        const nodeSubgraph = new Map([...parsedMermaid.nodes.entries()].map(([id, n]) => [id, n.subgraph]));
+        layoutSubgraphClusters(doc, parsedMermaid.subgraphs, nodeSubgraph);
+        if (parsedMermaid.reversed) mirrorReversedLayout(doc);
+      } else {
+        const sgMemberIds =
+          effectiveSubgraphs === 'swimlanes' && !levelPlan && parsedMermaid.subgraphs.length > 0 && !explicitZones
+            ? new Set(parsedMermaid.subgraphs.flatMap((sg) => sg.nodeIds))
+            : undefined;
+        smartLayoutMermaid(doc, sgMemberIds);
+        if (parsedMermaid.reversed) mirrorReversedLayout(doc);
+        if (effectiveSubgraphs === 'swimlanes' && !levelPlan && parsedMermaid.subgraphs.length > 0 && !explicitZones) {
+          layoutSwimlanesIfNeeded(doc, parsedMermaid.subgraphs);
+        }
+      }
     } else if (explicitPositions.size < doc.nodes.length) {
       const saved = new Map<string, [number, number]>();
       for (const n of doc.nodes) {
         if (explicitPositions.has(n.id)) saved.set(n.id, [n.x, n.y]);
       }
-      autoLayoutDocument(doc);
+      smartLayoutMermaid(doc);
       for (const n of doc.nodes) {
         const coords = saved.get(n.id);
         if (coords) {
@@ -1575,11 +1626,14 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
       }
     }
   }
+  if (invisibleEdgeIds.size > 0) {
+    doc.edges = doc.edges.filter((e) => !invisibleEdgeIds.has(e.id));
+  }
 
   // Zones (from YAML or synthesized from Mermaid subgraphs)
   const zones: DiagramZone[] = [];
-  if (Array.isArray(meta.zones) && meta.zones.length > 0) {
-    meta.zones.forEach((z, idx) => {
+  if (explicitZones) {
+    meta.zones!.forEach((z, idx) => {
       zones.push({
         id: z.id || `zone-${idx + 1}`,
         number: String(z.number ?? String(idx + 1).padStart(2, '0')),
@@ -1589,7 +1643,7 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
         width: typeof z.width === 'number' ? z.width : 320,
       });
     });
-  } else if (options.subgraphs === 'frames' && !levelPlan && parsedMermaid.subgraphs.length > 0 && !(Array.isArray(meta.frames) && meta.frames.length > 0)) {
+  } else if (effectiveSubgraphs === 'frames' && !levelPlan && parsedMermaid.subgraphs.length > 0 && !explicitFrames) {
     // Frames instead of swimlanes: no zones are made for the subgraphs.
   } else if (!levelPlan && parsedMermaid.subgraphs.length > 0) {
     const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
@@ -1615,13 +1669,20 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
   // Frames (F-09), or the file's subgraphs as frames (D1b)
   const frames = coerceFrames(meta.frames);
   if (frames.length > 0) doc.frames = frames;
-  else if (options.subgraphs === 'frames' && !levelPlan && parsedMermaid.subgraphs.length > 0) {
+  else if (effectiveSubgraphs === 'frames' && !levelPlan && parsedMermaid.subgraphs.length > 0) {
     const { frames: made, ids } = framesFromSubgraphs(parsedMermaid.subgraphs, doc.nodes);
     if (made.length > 0) {
       doc.frames = made;
       adoptByGeometry(doc);
       const byId = new Map(doc.nodes.map((n) => [n.id, n]));
-      const stray = parsedMermaid.subgraphs.some((sg) => sg.nodeIds.some((nid) => byId.has(nid) && byId.get(nid)!.frameId !== ids.get(sg)));
+      const stray = parsedMermaid.subgraphs.some((sg) =>
+        sg.nodeIds.some(
+          (nid) =>
+            byId.has(nid) &&
+            byId.get(nid)!.frameId !== ids.get(sg) &&
+            !parsedMermaid.subgraphs.some((child) => child.parent === sg && child.nodeIds.includes(nid)),
+        ),
+      );
       if (stray) {
         issues.push({ level: 'info', code: 'frames-overlap', message: 'Some groups overlap after layout, so a component may sit inside the frame of a neighbouring group. Drag it to put it right.' });
       }
@@ -1749,7 +1810,7 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
   const warnings = issues
     .filter((i) => i.level !== 'info')
     .map((i) => (i.line ? `Line ${i.line}: ${i.message}` : i.message));
-  return { doc, warnings, issues, openedAsFlowchart: detectedFlowchart && doc.nodes.length > 0 };
+  return { doc, warnings, issues, openedAsFlowchart: detectedFlowchart && doc.nodes.length > 0, isMermaidOnly };
 }
 
 /** A nested level or later page, with `diagramKind` taken only from that level. */

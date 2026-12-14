@@ -26,7 +26,6 @@ import {
   beginHistoryGesture,
   currentPageId,
   endHistoryGesture,
-  fitToViewport,
   fullDocument,
   pushHistory,
   mutateWithHistory,
@@ -95,7 +94,6 @@ import {
   nextUid,
 } from '../templates/presets';
 import {
-  autoLayoutDocument,
   expandStageToFit,
   getAdjacencyLists,
   getEffectiveSimulations,
@@ -2919,11 +2917,8 @@ export function renderPropertyEditor(): void {
       dirSelect.appendChild(opt);
     }
     dirSelect.addEventListener('change', () => {
-      pushHistory();
-      app.doc.direction = dirSelect.value as 'LR' | 'TD';
-      autoLayoutDocument(app.doc);
-      renderAll(true);
-      fitToViewport();
+      const nextDir = dirSelect.value as 'LR' | 'TD';
+      void import('./smartArrange').then((m) => m.arrangeSmart({ direction: nextDir }, `Applied auto-layout (${nextDir})`));
     });
     body.appendChild(makeField('prop-doc-dir', 'Layout flows', dirSelect));
 

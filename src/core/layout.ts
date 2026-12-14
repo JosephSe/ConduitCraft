@@ -1308,6 +1308,31 @@ export function autoLayoutDocument(doc: DiagramDocument, options?: AutoLayoutOpt
     indeg.set(v, (indeg.get(v) || 0) + 1);
   }
 
+  // Include forward rose/dotted edges unless they form a backward return loop to an ancestor.
+  const canReach = (start: string, target: string): boolean => {
+    const seen = new Set<string>([start]);
+    const stack = [start];
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      if (cur === target) return true;
+      for (const nxt of adj.get(cur) || []) {
+        if (!seen.has(nxt)) {
+          seen.add(nxt);
+          stack.push(nxt);
+        }
+      }
+    }
+    return false;
+  };
+  for (const e of relevantEdges) {
+    if (e.from !== e.to && e.tone === 'rose' && e.route !== 'under' && nodeMap.has(e.from) && nodeMap.has(e.to)) {
+      if (!canReach(e.to, e.from)) {
+        adj.get(e.from)!.push(e.to);
+        indeg.set(e.to, (indeg.get(e.to) || 0) + 1);
+      }
+    }
+  }
+
   const rank = new Map<string, number>();
   for (const id of ids) rank.set(id, 0);
   const queue = ids.filter((id) => (indeg.get(id) || 0) === 0);

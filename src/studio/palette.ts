@@ -1,6 +1,6 @@
 /** Command Palette (Cmd/Ctrl+K) controller. */
 import { app, fullDocument, goUpLevel, openComponentLevel, fitSelection, fitToViewport, performRedo, performUndo, pushHistory, setSelection, stepPage, zoomAround } from './state';
-import { autoLayoutDocument, expandStageToFit } from '../core/layout';
+import { expandStageToFit, type AutoLayoutOptions } from '../core/layout';
 import { createNodeFromStencil, createSwimlaneZone, createNotesCard } from '../templates/presets';
 import { applySelection, renderAll, renderMatrixTable } from './render';
 import { isMac, platformShortcut } from './commands';
@@ -84,13 +84,9 @@ function addStencilFromPalette(stencilId: string, name: string): void {
   notify(`Added ${name} stencil`);
 }
 
-function runAutoLayout(options: Parameters<typeof autoLayoutDocument>[1], message: string): void {
+function runAutoLayout(options: AutoLayoutOptions | undefined, message: string): void {
   if (app.doc.nodes.length === 0) return;
-  pushHistory();
-  autoLayoutDocument(app.doc, options);
-  renderAll(true);
-  fitToViewport();
-  notify(message, { action: { label: 'Undo', onClick: () => performUndo() } });
+  void import('./smartArrange').then((m) => m.arrangeSmart(options, message));
 }
 
 export function getPaletteCommands(deps: PaletteDeps): PaletteCommand[] {
@@ -250,7 +246,7 @@ export function getPaletteCommands(deps: PaletteDeps): PaletteCommand[] {
     {
       id: 'auto-layout',
       title: 'Auto-Layout Architecture',
-      subtitle: 'Cleanly order components with crossing minimization',
+      subtitle: 'Crossing-minimized layout; keeps frames, swimlanes, and locked components',
       category: 'Canvas & Layout',
       keywords: ['arrange', 'layout', 'tidy', 'format', 'organise', 'organize'],
       run: () => runAutoLayout(undefined, 'Applied auto-layout'),
@@ -314,11 +310,9 @@ export function getPaletteCommands(deps: PaletteDeps): PaletteCommand[] {
           notify('Select 2 or more components to layout selection', { tone: 'normal' });
           return;
         }
-        pushHistory();
-        autoLayoutDocument(app.doc, { selectionOnly: true, selectedNodeIds: ids });
-        renderAll(true);
-        fitToViewport();
-        notify('Auto-arranged selected components', { action: { label: 'Undo', onClick: () => performUndo() } });
+        void import('./smartArrange').then((m) =>
+          m.arrangeSmart({ selectionOnly: true, selectedNodeIds: ids }, 'Auto-arranged selected components'),
+        );
       },
     },
     {

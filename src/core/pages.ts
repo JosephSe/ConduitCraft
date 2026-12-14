@@ -74,6 +74,24 @@ export function viewOfPage(whole: DiagramDocument, index: number): DiagramDocume
   return view;
 }
 
+function copyPageFields(
+  dst: LevelContent & { stageWidth?: number; stageHeight?: number },
+  src: DiagramDocument,
+  clone: boolean,
+): void {
+  const x = <T,>(v: T): T => (clone ? structuredClone(v) : v);
+  dst.nodes = x(src.nodes);
+  dst.edges = x(src.edges);
+  dst.zones = x(src.zones);
+  dst.notesCards = x(src.notesCards);
+  if (src.frames?.length) dst.frames = x(src.frames);
+  else delete dst.frames;
+  dst.stageWidth = src.stageWidth;
+  dst.stageHeight = src.stageHeight;
+  if (src.diagramKind === 'flowchart') dst.diagramKind = 'flowchart';
+  else delete dst.diagramKind;
+}
+
 /** Write an edited page back into `whole` (mutates it), carrying shared-field edits such as the title along. */
 export function writePageBack(whole: DiagramDocument, index: number, view: DiagramDocument): void {
   if (index <= 0) {
@@ -89,16 +107,7 @@ export function writePageBack(whole: DiagramDocument, index: number, view: Diagr
   }
   const page = (whole.pages ?? [])[index - 1];
   if (!page) return;
-  page.nodes = view.nodes;
-  page.edges = view.edges;
-  page.zones = view.zones;
-  page.notesCards = view.notesCards;
-  if (view.frames?.length) page.frames = view.frames;
-  else delete page.frames;
-  page.stageWidth = view.stageWidth;
-  page.stageHeight = view.stageHeight;
-  if (view.diagramKind === 'flowchart') page.diagramKind = 'flowchart';
-  else delete page.diagramKind;
+  copyPageFields(page, view, false);
   const skip = new Set<string>([...CONTENT_FIELDS, ...PAGE_STRUCTURE_FIELDS, 'stageWidth', 'stageHeight', 'diagramKind']);
   for (const [key, value] of Object.entries(view)) if (!skip.has(key)) (whole as unknown as Record<string, unknown>)[key] = value;
 }
@@ -122,6 +131,15 @@ export function normalizePages(doc: DiagramDocument): DiagramDocument {
     if (!page.title || !page.title.trim()) page.title = defaultPageTitle(i + 1);
   });
   return doc;
+}
+
+/** Replace page `index`'s canvas content from `incoming`, keeping shared file fields, other pages, and page id/title intact. */
+export function replacePageContent(whole: DiagramDocument, index: number, incoming: DiagramDocument): void {
+  const target: (LevelContent & { stageWidth?: number; stageHeight?: number }) | undefined =
+    index <= 0 ? whole : (whole.pages ?? [])[index - 1];
+  if (!target) return;
+  copyPageFields(target, incoming, true);
+  whole.direction = incoming.direction;
 }
 
 /** The content of page `index` as level content (a page is a level-shaped record). */

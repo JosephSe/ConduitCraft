@@ -1,7 +1,6 @@
 /** Toast shown only when a Mermaid import was recognised as a flowchart. */
-import { restoreArchitecturePlates } from '../core/layout';
 import { renderAll } from './render';
-import { app, pushHistory } from './state';
+import { app, mutateWithHistory } from './state';
 import { notify } from './toast';
 
 export function notifyOpenedAsFlowchart(): void {
@@ -10,9 +9,14 @@ export function notifyOpenedAsFlowchart(): void {
     action: {
       label: 'Switch to Architecture Map',
       onClick: () => {
-        pushHistory();
-        restoreArchitecturePlates(app.doc);
-        renderAll(true);
+        void import('../core/mermaidLayout').then(({ smartAutoLayout }) => {
+          mutateWithHistory(() => {
+            delete app.doc.diagramKind;
+            smartAutoLayout(app.doc);
+            return true;
+          });
+          renderAll(true);
+        });
       },
     },
   });

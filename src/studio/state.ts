@@ -35,6 +35,7 @@ import {
   neighbourPage,
   pageCount,
   pageIdAt,
+  replacePageContent,
   viewOfPage,
   writePageBack,
 } from '../core/pages';
@@ -224,6 +225,14 @@ export function discardPendingRestoreOffer(): DiagramRecord | undefined {
   return removed;
 }
 
+function hasContent(d: Pick<DiagramDocument, 'nodes' | 'zones' | 'notesCards'>): boolean {
+  return d.nodes.length > 0 || (d.zones?.length ?? 0) > 0 || (d.notesCards?.length ?? 0) > 0;
+}
+
+function docHasContent(doc: DiagramDocument): boolean {
+  return hasContent(doc) || Boolean(doc.pages?.some(hasContent));
+}
+
 export function flushAutosave(): void {
   if (app.autosaveTimer !== null) {
     window.clearTimeout(app.autosaveTimer);
@@ -237,9 +246,7 @@ export function flushAutosave(): void {
   }
   app.hasPendingAutosave = false;
   const whole = fullDocument();
-  const isEmpty =
-    whole.nodes.length === 0 && whole.zones.length === 0 && whole.notesCards.length === 0;
-  if (isEmpty) {
+  if (!docHasContent(whole)) {
     setSaveState('saved');
     return;
   }
@@ -295,7 +302,7 @@ export function usableStoredDoc(parsed: DiagramDocument | undefined): DiagramDoc
     parsed &&
     Array.isArray(parsed.nodes) &&
     Array.isArray(parsed.edges) &&
-    (parsed.nodes.length > 0 || parsed.zones?.length > 0 || parsed.notesCards?.length > 0)
+    docHasContent(parsed)
   ) {
     parsed.brand = normalizeBrand(parsed.brand);
     for (const node of parsed.nodes) tightenLegacyStoreCylinder(node);
@@ -612,6 +619,18 @@ export function stepPage(step: 1 | -1): boolean {
 export function replaceFile(whole: DiagramDocument): void {
   pushHistory();
   applyWhole(whole, app.levelPath, indexOfPage(whole, currentPageId()) < 0 ? 0 : indexOfPage(whole, currentPageId()));
+  announcePageOpened();
+  validateSelection();
+  historyApplied();
+  pagesChanged();
+}
+
+/** Replace only the currently open page's content with `incoming`, keeping all other pages intact, as one undo step. */
+export function replaceCurrentPage(incoming: DiagramDocument): void {
+  pushHistory();
+  const whole = structuredClone(fullDocument());
+  replacePageContent(whole, app.pageIndex, incoming);
+  applyWhole(whole, [], app.pageIndex);
   announcePageOpened();
   validateSelection();
   historyApplied();
