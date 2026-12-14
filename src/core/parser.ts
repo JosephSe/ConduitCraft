@@ -38,6 +38,15 @@ import { isKnownNodeShape, normalizeNodeShape, sanitizeIconImage } from './nodeS
 import { flowchartNodeSize } from './diagramKind';
 import { detectedFlowchartPlate, mermaidLooksLikeFlowchart } from './flowchartDetect';
 import { autoLayoutDocument, expandStageToFit, getNodeDimensions } from './layout';
+import {
+  cleanMermaidLabel,
+  detectUnsupportedMermaidDiagram,
+  parseBalancedNodeToken,
+  parseConnectorToken,
+  preprocessMermaidStatements,
+  splitAmpersandOutsideLabels,
+  splitEdgeChain,
+} from './mermaidLex';
 
 interface RawNodeMeta {
   kind?: string;
@@ -200,6 +209,7 @@ interface ParsedMermaidEdge {
   tone: StreamTone;
   route: EdgeRouteMode;
   flow?: EdgeFlowMode;
+  invisible?: boolean;
 }
 
 interface ParsedSubgraph {
@@ -207,6 +217,8 @@ interface ParsedSubgraph {
   title: string;
   nodeIds: string[];
   parent?: ParsedSubgraph;
+  direction?: 'LR' | 'TD';
+  tone?: StreamTone;
 }
 
 function normalizeNodeKind(raw: string | undefined, fallback: NodeKind = 'service'): NodeKind {
@@ -264,8 +276,8 @@ function normalizeRouteMode(raw: string | undefined): EdgeRouteMode {
 }
 
 function splitLabelLines(rawLabel: string): { title: string; subtitle: string } {
-  const unquoted = rawLabel.trim().replace(/^"(.*)"$/s, '$1').replace(/^'(.*)'$/s, '$1');
-  const lines = unquoted
+  const cleaned = cleanMermaidLabel(rawLabel);
+  const lines = cleaned
     .split(/<br\s*\/?>|\\n|\n/i)
     .map((s) => s.trim())
     .filter(Boolean);
@@ -374,112 +386,6 @@ export function colorToStreamTone(colorStr: string): StreamTone {
   return 'blue';
 }
 
-function parseSingleNodeToken(token: string): {
-  id: string;
-  label?: string;
-  inferredKind?: NodeKind;
-  shape?: NodeShape;
-  className?: string;
-} | null {
-  let trimmed = token.trim();
-  if (!trimmed) return null;
-
-  let className: string | undefined;
-  const classMatch = trimmed.match(/:::([\w-]+)$/);
-  if (classMatch) {
-    className = classMatch[1];
-    trimmed = trimmed.slice(0, classMatch.index).trim();
-  }
-
-  const shapePatterns: Array<{ regex: RegExp; kind: NodeKind; shape?: NodeShape }> = [
-    // Stadium ([Actor]) or Double Circle (((Actor))) / Circle ((Actor)) -> actor
-    { regex: /^([A-Za-z0-9_.-]+)\s*\(\[([\s\S]+)\]\)$/, kind: 'actor', shape: 'pill' },
-    { regex: /^([A-Za-z0-9_.-]+)\s*\(\(\(([\s\S]+)\)\)\)$/, kind: 'actor', shape: 'circle' },
-    { regex: /^([A-Za-z0-9_.-]+)\s*\(\(([\s\S]+)\)\)$/, kind: 'actor', shape: 'circle' },
-    // Subroutine [[Core]] -> core
-    { regex: /^([A-Za-z0-9_.-]+)\s*\[\[([\s\S]+)\]\]$/, kind: 'core', shape: 'card' },
-    // Database cylinder [(Store)] -> store. The drum is drawn; no outline is stored.
-    { regex: /^([A-Za-z0-9_.-]+)\s*\[\(([\s\S]+)\)\]$/, kind: 'store' },
-    // Hexagon {{Gate}} or Rhombus {Gate} -> gate
-    { regex: /^([A-Za-z0-9_.-]+)\s*\{\{([\s\S]+)\}\}$/, kind: 'gate', shape: 'hexagon' },
-    { regex: /^([A-Za-z0-9_.-]+)\s*\{([\s\S]+)\}$/, kind: 'gate', shape: 'diamond' },
-    // Trapezoid [/Load Balancer\] -> balancer. Listed before the parallelograms so [/Client/] stays a client.
-    { regex: /^([A-Za-z0-9_.-]+)\s*\[\/([\s\S]+)\\\]$/, kind: 'balancer' },
-    // Asymmetric >Client] or Parallelogram [/Client/] -> client
-    { regex: /^([A-Za-z0-9_.-]+)\s*>([\s\S]+)\]$/, kind: 'client', shape: 'asymmetric' },
-    { regex: /^([A-Za-z0-9_.-]+)\s*\[\/([\s\S]+)\/\]$/, kind: 'client', shape: 'card' },
-    { regex: /^([A-Za-z0-9_.-]+)\s*\[\\([\s\S]+)\\\]$/, kind: 'client', shape: 'card' },
-    // Rounded (Event Broker) -> bus
-    { regex: /^([A-Za-z0-9_.-]+)\s*\(([\s\S]+)\)$/, kind: 'bus', shape: 'rounded' },
-    // Standard rectangle [Service] -> service
-    { regex: /^([A-Za-z0-9_.-]+)\s*\[([\s\S]+)\]$/, kind: 'service', shape: 'card' },
-  ];
-
-  for (const { regex, kind, shape } of shapePatterns) {
-    const m = trimmed.match(regex);
-    if (m) {
-      return { id: m[1], label: m[2], inferredKind: kind, shape, className };
-    }
-  }
-
-  const plainId = trimmed.match(/^([A-Za-z0-9_.-]+)$/);
-  if (plainId) {
-    return { id: plainId[1], className };
-  }
-
-  return null;
-}
-
-const EDGE_CONNECTOR_REGEX =
-  /(\s*(?:<==>\s*\|[^|\n]*\||<==>|==\s*[^=\n]+?\s*==[=>]|==>\s*\|[^|\n]*\||==>|===\s*\|[^|\n]*\||===|<-[.]->\s*\|[^|\n]*\||<-[.]->|-\.\s*[^.\n]+?\s*(?:\.->|-[.]-)|-\.->\s*\|[^|\n]*\||-\.->|-[.]-\s*\|[^|\n]*\||-[.]-|<-->\s*\|[^|\n]*\||<-->|--\s*[^-\n>]+?\s*--[->]|-->\s*\|[^|\n]*\||-->|---\s*\|[^|\n]*\||---)\s*)/g;
-
-function parseConnectorToken(rawArrow: string): {
-  label: string;
-  tone: StreamTone;
-  route: EdgeRouteMode;
-  flow: EdgeFlowMode;
-} {
-  const s = rawArrow.trim();
-
-  if (s.startsWith('==') || s.startsWith('<==>') || s.startsWith('===')) {
-    let label = '';
-    const pipeMatch = s.match(/(?:==>|<==>|===)\s*\|([^|]*)\|/);
-    const inlineMatch = s.match(/^==\s*([\s\S]+?)\s*==[=>]$/);
-    if (pipeMatch) label = pipeMatch[1].trim();
-    else if (inlineMatch) label = inlineMatch[1].trim();
-    const flow: EdgeFlowMode =
-      s.includes('<==>') || s === '===' || s.startsWith('===|') || (inlineMatch ? s.endsWith('===') : false)
-        ? 'both'
-        : 'forward';
-    return { label, tone: 'emerald', route: 'auto', flow };
-  }
-
-  if (s.startsWith('-.') || s.startsWith('<-.->') || s.startsWith('-.-')) {
-    let label = '';
-    const pipeMatch = s.match(/(?:-\.->|<-[.]->|-[.]-)\s*\|([^|]*)\|/);
-    const inlineMatch = s.match(/^-\.\s*([\s\S]+?)\s*(?:\.->|-[.]-)$/);
-    if (pipeMatch) label = pipeMatch[1].trim();
-    else if (inlineMatch) label = inlineMatch[1].trim();
-    const flow: EdgeFlowMode =
-      s.includes('<-.->') || s === '-.-' || s.startsWith('-.-|') || (inlineMatch ? s.endsWith('-.-') : false)
-        ? 'both'
-        : 'forward';
-    return { label, tone: 'rose', route: 'auto', flow };
-  }
-
-  let label = '';
-  const pipeMatch = s.match(/(?:-->|<-->|---)\s*\|([^|]*)\|/);
-  const inlineMatch = s.match(/^--\s*([\s\S]+?)\s*--[->]$/);
-  if (pipeMatch) label = pipeMatch[1].trim();
-  else if (inlineMatch) label = inlineMatch[1].trim();
-  const flow: EdgeFlowMode =
-    s.includes('<-->') || s === '---' || s.startsWith('---|') || (inlineMatch ? s.endsWith('---') : false)
-      ? 'both'
-      : 'forward';
-
-  return { label, tone: 'blue', route: 'auto', flow };
-}
-
 function countNewlines(s: string): number {
   let n = 0;
   for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) === 10) n++;
@@ -557,14 +463,14 @@ function extractSections(rawInput: string): {
     }
   }
 
-  const codeBlockRegex = /```(yaml|yml|json|mermaid|mmd)\s*\n([\s\S]*?)```/gi;
+  const codeBlockRegex = /(`{3,}|~{3,})[ \t]*(yaml|yml|json|mermaid|mmd)[ \t]*\n([\s\S]*?)\1/gi;
   const mermaidBlocks: string[] = [];
   let mermaidLineBase = bodyLineBase + 1;
   let match: RegExpExecArray | null;
 
   while ((match = codeBlockRegex.exec(text)) !== null) {
-    const lang = match[1].toLowerCase();
-    const content = match[2].trim();
+    const lang = match[2].toLowerCase();
+    const content = match[3].trim();
     const contentStartLine1 = bodyLineBase + countNewlines(text.slice(0, match.index)) + 2;
     if (lang === 'mermaid' || lang === 'mmd') {
       if (mermaidBlocks.length === 0) mermaidLineBase = contentStartLine1;
@@ -601,6 +507,7 @@ function extractSections(rawInput: string): {
     const stripped = text.replace(codeBlockRegex, '').trim();
     if (
       /^(flowchart|graph)\b/im.test(stripped) ||
+      detectUnsupportedMermaidDiagram(stripped) !== null ||
       /-->|==>|-\.->/.test(stripped) ||
       /\[[\s\S]+?\]/.test(stripped)
     ) {
@@ -611,22 +518,36 @@ function extractSections(rawInput: string): {
   return { meta: mergedMeta, mermaidSource, mermaidLineBase, warnings, issues };
 }
 
+function isSubgraphAncestor(candidateParent: ParsedSubgraph, child: ParsedSubgraph | undefined): boolean {
+  for (let cur = child; cur; cur = cur.parent) {
+    if (cur === candidateParent) return true;
+  }
+  return false;
+}
+
 function parseMermaidFlowchart(
   source: string,
   lineBase = 1,
   issues: ImportIssue[] = [],
 ): {
   direction: 'LR' | 'TD';
+  reversed: boolean;
   nodes: Map<string, ParsedMermaidNode>;
   edges: ParsedMermaidEdge[];
   subgraphs: ParsedSubgraph[];
+  accTitle?: string;
 } {
   let direction: 'LR' | 'TD' = 'LR';
+  let reversed = false;
+  let accTitle: string | undefined;
   const nodes = new Map<string, ParsedMermaidNode>();
   const edges: ParsedMermaidEdge[] = [];
   const subgraphs: ParsedSubgraph[] = [];
+  const subgraphById = new Map<string, ParsedSubgraph>();
   const subgraphStack: ParsedSubgraph[] = [];
   const classDefs = new Map<string, { tone: StreamTone }>();
+  const pendingClassNodes: Array<{ id: string; className: string }> = [];
+  const pendingClassSubgraphs: Array<{ sg: ParsedSubgraph; className: string }> = [];
   let defaultLinkTone: StreamTone | undefined;
   let currentLine = lineBase;
 
@@ -644,6 +565,12 @@ function parseMermaidFlowchart(
     return null;
   }
 
+  const addNodeToSubgraphChain = (id: string, sg: ParsedSubgraph) => {
+    for (let cur: ParsedSubgraph | undefined = sg; cur; cur = cur.parent) {
+      if (!cur.nodeIds.includes(id)) cur.nodeIds.push(id);
+    }
+  };
+
   const ensureNode = (
     id: string,
     label?: string,
@@ -654,13 +581,11 @@ function parseMermaidFlowchart(
   ) => {
     const existing = nodes.get(id);
     const activeSubgraph = subgraphStack[subgraphStack.length - 1];
-    if (activeSubgraph && !activeSubgraph.nodeIds.includes(id)) {
-      activeSubgraph.nodeIds.push(id);
-    }
-
     const assignedTone = className && classDefs.has(className) ? classDefs.get(className)!.tone : undefined;
 
     if (!existing) {
+      if (activeSubgraph) addNodeToSubgraphChain(id, activeSubgraph);
+      if (className) pendingClassNodes.push({ id, className });
       const parsedLines = label ? splitLabelLines(label) : { title: id, subtitle: '' };
       nodes.set(id, {
         id,
@@ -674,6 +599,9 @@ function parseMermaidFlowchart(
         subgraph: activeSubgraph,
       });
     } else {
+      if (activeSubgraph && (!existing.subgraph || isSubgraphAncestor(activeSubgraph, existing.subgraph))) {
+        addNodeToSubgraphChain(id, activeSubgraph);
+      }
       if (label && existing.title === existing.id) {
         const parsedLines = splitLabelLines(label);
         existing.title = parsedLines.title;
@@ -700,29 +628,39 @@ function parseMermaidFlowchart(
       }
       if (className && !existing.className) {
         existing.className = className;
+        pendingClassNodes.push({ id, className });
       }
       if (!existing.subgraphTitle && activeSubgraph) {
         existing.subgraphTitle = activeSubgraph.title;
       }
-      if (claim && activeSubgraph && !existing.subgraph) existing.subgraph = activeSubgraph;
+      if ((claim || !existing.subgraph) && activeSubgraph && !existing.subgraph) {
+        existing.subgraph = activeSubgraph;
+      }
     }
   };
 
-  const lines = source.split('\n');
-  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-    currentLine = lineBase + lineIdx;
-    const rawLine = lines[lineIdx];
-    const line = rawLine.trim();
-    if (!line || line.startsWith('%%')) continue;
+  const statements = preprocessMermaidStatements(source, lineBase);
+  for (const stmt of statements) {
+    currentLine = stmt.line;
+    const line = stmt.text.trim();
+    if (!line) continue;
 
-    const dirMatch = line.match(/^(?:flowchart|graph)\s+(LR|RL|TD|TB|BT)\b/i);
+    const dirMatch = line.match(/^(?:flowchart|graph)(?:\s+(LR|RL|TD|TB|BT))?$/i);
     if (dirMatch) {
-      const d = dirMatch[1].toUpperCase();
+      const d = (dirMatch[1] || 'TD').toUpperCase();
       direction = d === 'TD' || d === 'TB' || d === 'BT' ? 'TD' : 'LR';
+      reversed = d === 'RL' || d === 'BT';
       continue;
     }
 
-    const classDefMatch = line.match(/^classDef\s+([A-Za-z0-9_.-]+)\s+([^;]+)/i);
+    const accTitleMatch = line.match(/^accTitle\s*:\s*(.+)$/i);
+    if (accTitleMatch) {
+      accTitle = cleanMermaidLabel(accTitleMatch[1]);
+      continue;
+    }
+    if (/^accDescr\b/i.test(line)) continue;
+
+    const classDefMatch = line.match(/^classDef\s+([A-Za-z0-9_.-]+)\s+(.+)/i);
     if (classDefMatch) {
       const name = classDefMatch[1];
       const stylesStr = classDefMatch[2];
@@ -739,13 +677,20 @@ function parseMermaidFlowchart(
       continue;
     }
 
-    const classMatch = line.match(/^class\s+([^;]+?)\s+([A-Za-z0-9_.-]+)\s*;?$/i);
+    const classMatch = line.match(/^class\s+(.+?)\s+([A-Za-z0-9_.-]+)$/i);
     if (classMatch) {
       const rawIds = classMatch[1].split(',').map((s) => s.trim()).filter(Boolean);
       const className = classMatch[2].trim();
       const def = classDefs.get(className);
       for (const id of rawIds) {
+        const sgTarget = subgraphById.get(id);
+        if (sgTarget && !nodes.has(id)) {
+          if (def) sgTarget.tone = def.tone;
+          else pendingClassSubgraphs.push({ sg: sgTarget, className });
+          continue;
+        }
         ensureNode(id);
+        pendingClassNodes.push({ id, className });
         const n = nodes.get(id);
         if (n && def) {
           n.tone = def.tone;
@@ -763,26 +708,39 @@ function parseMermaidFlowchart(
       continue;
     }
 
-    const styleMatch = line.match(/^style\s+([A-Za-z0-9_.-]+)\s+([^;]+)/i);
+    const styleMatch = line.match(/^style\s+([^\s]+(?:\s*,\s*[^\s]+)*)\s+(.+)/i);
     if (styleMatch) {
-      const id = styleMatch[1];
+      const rawIds = styleMatch[1].split(',').map((s) => s.trim()).filter(Boolean);
       const stylesStr = styleMatch[2];
       const tone = parseStylesToTone(stylesStr);
       if (tone) {
-        ensureNode(id);
-        const n = nodes.get(id);
-        if (n) n.tone = tone;
-        issues.push({
-          level: 'info',
-          code: 'mermaid-style',
-          line: currentLine,
-          message: `Mapped style for node "${id}" to "${tone}" stream tone.`,
-        });
+        for (const id of rawIds) {
+          const sgTarget = subgraphById.get(id);
+          if (sgTarget && !nodes.has(id)) {
+            sgTarget.tone = tone;
+            issues.push({
+              level: 'info',
+              code: 'mermaid-style',
+              line: currentLine,
+              message: `Mapped style for subgraph "${id}" to "${tone}" stream tone.`,
+            });
+            continue;
+          }
+          ensureNode(id);
+          const n = nodes.get(id);
+          if (n) n.tone = tone;
+          issues.push({
+            level: 'info',
+            code: 'mermaid-style',
+            line: currentLine,
+            message: `Mapped style for node "${id}" to "${tone}" stream tone.`,
+          });
+        }
       }
       continue;
     }
 
-    const linkStyleMatch = line.match(/^linkStyle\s+(\d+|default)\s+([^;]+)/i);
+    const linkStyleMatch = line.match(/^linkStyle\s+(default|\d+(?:\s*,\s*\d+)*)\s+(.+)/i);
     if (linkStyleMatch) {
       const target = linkStyleMatch[1].toLowerCase();
       const stylesStr = linkStyleMatch[2];
@@ -794,9 +752,9 @@ function parseMermaidFlowchart(
             edge.tone = tone;
           }
         } else {
-          const idx = parseInt(target, 10);
-          if (edges[idx]) {
-            edges[idx].tone = tone;
+          for (const rawIdx of target.split(',')) {
+            const idx = parseInt(rawIdx.trim(), 10);
+            if (edges[idx]) edges[idx].tone = tone;
           }
         }
         issues.push({
@@ -810,8 +768,8 @@ function parseMermaidFlowchart(
     }
 
     const clickMatch =
-      line.match(/^click\s+([A-Za-z0-9_.-]+)\s+(?:href\s+)?"([^"]+)"/i) ||
-      line.match(/^click\s+([A-Za-z0-9_.-]+)\s+call\s+([A-Za-z0-9_.-]+)/i);
+      line.match(/^click\s+([^\s]+)\s+(?:href\s+)?"([^"]+)"/i) ||
+      line.match(/^click\s+([^\s]+)\s+(?:call\s+)?([A-Za-z0-9_.-]+)(?:\s+"[^"]*")?/i);
     if (clickMatch) {
       const id = clickMatch[1];
       const dest = clickMatch[2];
@@ -832,54 +790,81 @@ function parseMermaidFlowchart(
     const subDirMatch = line.match(/^direction\s+(LR|RL|TD|TB|BT)\b/i);
     if (subDirMatch) {
       const d = subDirMatch[1].toUpperCase();
-      direction = d === 'TD' || d === 'TB' || d === 'BT' ? 'TD' : 'LR';
+      const subDir: 'LR' | 'TD' = d === 'TD' || d === 'TB' || d === 'BT' ? 'TD' : 'LR';
+      const activeSg = subgraphStack[subgraphStack.length - 1];
+      if (activeSg) {
+        activeSg.direction = subDir;
+      } else {
+        direction = subDir;
+        reversed = d === 'RL' || d === 'BT';
+      }
       continue;
     }
 
-    const subMatch = line.match(/^subgraph\s+([^\s[]+)(?:\s*\[([\s\S]+)\])?$/i);
-    if (subMatch) {
-      const rawId = subMatch[1].trim();
-      const rawTitle = (subMatch[2] || rawId).replace(/^"(.*)"$/, '$1').trim();
+    const subBracketMatch = line.match(/^subgraph\s+([^\s[\"]+)\s*\[([\s\S]+)\]$/i);
+    if (subBracketMatch) {
+      const rawId = subBracketMatch[1].trim();
+      const rawTitle = cleanMermaidLabel(subBracketMatch[2]) || rawId;
       const sg: ParsedSubgraph = { id: rawId, title: rawTitle, nodeIds: [], parent: subgraphStack[subgraphStack.length - 1] };
       subgraphs.push(sg);
+      subgraphById.set(sg.id, sg);
       subgraphStack.push(sg);
       continue;
     }
 
     const quotedSubMatch = line.match(/^subgraph\s+"([^"]+)"$/i);
     if (quotedSubMatch) {
-      const title = quotedSubMatch[1].trim();
+      const title = cleanMermaidLabel(quotedSubMatch[1]);
       const sg: ParsedSubgraph = {
-        id: title.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        id: title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'group',
         title,
         nodeIds: [],
         parent: subgraphStack[subgraphStack.length - 1],
       };
       subgraphs.push(sg);
+      subgraphById.set(sg.id, sg);
       subgraphStack.push(sg);
       continue;
     }
 
-    if (/^end\b/i.test(line)) {
-      subgraphStack.pop();
+    const bareSubMatch = line.match(/^subgraph\s+([\s\S]+)$/i);
+    if (bareSubMatch) {
+      const raw = bareSubMatch[1].trim();
+      const id = /\s/.test(raw)
+        ? raw.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'group'
+        : raw;
+      const sg: ParsedSubgraph = {
+        id,
+        title: cleanMermaidLabel(raw) || id,
+        nodeIds: [],
+        parent: subgraphStack[subgraphStack.length - 1],
+      };
+      subgraphs.push(sg);
+      subgraphById.set(sg.id, sg);
+      subgraphStack.push(sg);
       continue;
     }
 
-    const parts = line.split(EDGE_CONNECTOR_REGEX);
-    if (parts.length >= 3) {
-      for (let i = 0; i < parts.length - 2; i += 2) {
-        const leftGroup = parts[i];
-        const connectorRaw = parts[i + 1];
-        const rightGroup = parts[i + 2];
+    if (/^end$/i.test(line)) {
+      if (subgraphStack.length > 0) subgraphStack.pop();
+      continue;
+    }
+
+    const chain = splitEdgeChain(line);
+    if (chain) {
+      for (let i = 0; i < chain.connectors.length; i++) {
+        const leftGroup = chain.nodes[i];
+        const connectorRaw = chain.connectors[i];
+        const rightGroup = chain.nodes[i + 1];
 
         const connector = parseConnectorToken(connectorRaw);
-        const leftRaw = leftGroup.split('&');
-        const rightRaw = rightGroup.split('&');
+        const leftRaw = splitAmpersandOutsideLabels(leftGroup);
+        const rightRaw = splitAmpersandOutsideLabels(rightGroup);
         const leftTokens = leftRaw
-          .map((s) => parseSingleNodeToken(s))
+          .map((s) => parseBalancedNodeToken(s))
           .filter((x): x is NonNullable<typeof x> => x !== null);
         const rightTokens = rightRaw
-          .map((s) => parseSingleNodeToken(s))
+          .map((s) => parseBalancedNodeToken(s))
           .filter((x): x is NonNullable<typeof x> => x !== null);
 
         if (leftTokens.length < leftRaw.length || rightTokens.length < rightRaw.length) {
@@ -913,6 +898,7 @@ function parseMermaidFlowchart(
               tone: wireTone,
               route: connector.route,
               flow: connector.flow,
+              ...(connector.invisible ? { invisible: true } : {}),
             });
           }
         }
@@ -920,7 +906,7 @@ function parseMermaidFlowchart(
       continue;
     }
 
-    const solo = parseSingleNodeToken(line);
+    const solo = parseBalancedNodeToken(line);
     if (solo) {
       ensureNode(solo.id, solo.label, solo.inferredKind, solo.shape, solo.className, true);
     } else {
@@ -933,7 +919,21 @@ function parseMermaidFlowchart(
     }
   }
 
-  return { direction, nodes, edges, subgraphs };
+  // Second pass: resolve classDefs defined after nodes or class directives
+  for (const { id, className } of pendingClassNodes) {
+    const def = classDefs.get(className);
+    const n = nodes.get(id);
+    if (n && def) {
+      if (!n.tone) n.tone = def.tone;
+      if (!n.className) n.className = className;
+    }
+  }
+  for (const { sg, className } of pendingClassSubgraphs) {
+    const def = classDefs.get(className);
+    if (def && !sg.tone) sg.tone = def.tone;
+  }
+
+  return { direction, reversed, nodes, edges, subgraphs, accTitle };
 }
 
 function normalizeMetrics(
@@ -1063,7 +1063,7 @@ function framesFromSubgraphs(
   subgraphs.forEach((sg, index) => {
     const rect = rectOf(sg);
     if (!rect) return;
-    const frame = createFrame(ids.get(sg)!, rect, FRAME_TONES[index % FRAME_TONES.length], sg.title || sg.id);
+    const frame = createFrame(ids.get(sg)!, rect, sg.tone ?? FRAME_TONES[index % FRAME_TONES.length], sg.title || sg.id);
     // A parent that was dropped for being empty leaves the frame at the top level.
     if (sg.parent && rectOf(sg.parent)) frame.parentId = ids.get(sg.parent);
     out.push(frame);
@@ -1230,6 +1230,294 @@ function applySubgraphLevels(
   doc.edges = root.edges;
 }
 
+/** Arrange items (nodes or packed child clusters) topologically along `dir` inside a compact bounding box. */
+function packClusterItems(
+  items: Array<{ key: string; width: number; height: number; move: (x: number, y: number) => void }>,
+  edges: Array<[string, string]>,
+  dir: 'LR' | 'TD',
+  layerGap: number,
+  nodeGap: number,
+  pad: { left: number; top: number; right: number; bottom: number },
+): { width: number; height: number } {
+  if (items.length === 0) return { width: 220, height: 120 };
+  const keys = items.map((it) => it.key);
+  const byKey = new Map(items.map((it) => [it.key, it]));
+  const adj = new Map<string, string[]>(keys.map((k) => [k, []]));
+  for (const [u, v] of edges) {
+    if (u !== v && byKey.has(u) && byKey.has(v)) adj.get(u)!.push(v);
+  }
+  const visited = new Set<string>();
+  const active = new Set<string>();
+  const dagEdges: Array<[string, string]> = [];
+  const dfs = (u: string) => {
+    visited.add(u);
+    active.add(u);
+    for (const v of adj.get(u) ?? []) {
+      if (active.has(v)) continue;
+      dagEdges.push([u, v]);
+      if (!visited.has(v)) dfs(v);
+    }
+    active.delete(u);
+  };
+  for (const k of keys) if (!visited.has(k)) dfs(k);
+
+  const dagAdj = new Map<string, string[]>(keys.map((k) => [k, []]));
+  const indeg = new Map<string, number>(keys.map((k) => [k, 0]));
+  for (const [u, v] of dagEdges) {
+    dagAdj.get(u)!.push(v);
+    indeg.set(v, (indeg.get(v) ?? 0) + 1);
+  }
+  const rank = new Map<string, number>(keys.map((k) => [k, 0]));
+  const q = keys.filter((k) => (indeg.get(k) ?? 0) === 0);
+  while (q.length > 0) {
+    const u = q.shift()!;
+    const r = rank.get(u) ?? 0;
+    for (const v of dagAdj.get(u) ?? []) {
+      if ((rank.get(v) ?? 0) < r + 1) rank.set(v, r + 1);
+      indeg.set(v, (indeg.get(v) ?? 1) - 1);
+      if (indeg.get(v) === 0) q.push(v);
+    }
+  }
+  const cols = new Map<number, typeof items>();
+  for (const it of items) {
+    const r = rank.get(it.key) ?? 0;
+    const list = cols.get(r) ?? [];
+    list.push(it);
+    cols.set(r, list);
+  }
+  const ranks = [...cols.keys()].sort((a, b) => a - b);
+  let maxCross = 0;
+  const colCross = new Map<number, number>();
+  for (const r of ranks) {
+    const list = cols.get(r)!;
+    const cross =
+      list.reduce((s, it) => s + (dir === 'LR' ? it.height : it.width), 0) + Math.max(0, list.length - 1) * nodeGap;
+    colCross.set(r, cross);
+    if (cross > maxCross) maxCross = cross;
+  }
+
+  let cursorMain = dir === 'LR' ? pad.left : pad.top;
+  let maxMain = 0;
+  for (const r of ranks) {
+    const list = cols.get(r)!;
+    const bandMain = Math.max(...list.map((it) => (dir === 'LR' ? it.width : it.height)));
+    const crossOffset = (dir === 'LR' ? pad.top : pad.left) + Math.round((maxCross - colCross.get(r)!) / 2);
+    let cursorCross = crossOffset;
+    for (const it of list) {
+      const x = dir === 'LR' ? Math.round((cursorMain + (bandMain - it.width) / 2) / 16) * 16 : Math.round(cursorCross / 16) * 16;
+      const y = dir === 'LR' ? Math.round(cursorCross / 16) * 16 : Math.round((cursorMain + (bandMain - it.height) / 2) / 16) * 16;
+      it.move(x, y);
+      cursorCross += (dir === 'LR' ? it.height : it.width) + nodeGap;
+    }
+    maxMain = cursorMain + bandMain;
+    cursorMain = maxMain + layerGap;
+  }
+  const width = dir === 'LR' ? maxMain + pad.right : maxCross + pad.left + pad.right;
+  const height = dir === 'LR' ? maxCross + pad.top + pad.bottom : maxMain + pad.bottom;
+  return { width: Math.max(220, Math.round(width)), height: Math.max(120, Math.round(height)) };
+}
+
+/** Cluster-aware layout for Mermaid subgraphs rendered as frames: packs inner clusters first, then arranges top-level frames and free nodes without overlap. */
+function layoutSubgraphClusters(
+  doc: DiagramDocument,
+  subgraphs: ParsedSubgraph[],
+  parsedNodes: Map<string, ParsedMermaidNode>,
+): void {
+  const nodeById = new Map(doc.nodes.map((n) => [n.id, n]));
+  const nodeCluster = new Map<string, string>();
+
+  const packSubgraph = (
+    sg: ParsedSubgraph,
+  ): { width: number; height: number; move: (x: number, y: number) => void; nodeIds: string[] } | null => {
+    const directNodes = doc.nodes.filter((n) => parsedNodes.get(n.id)?.subgraph === sg);
+    const childBoxes = subgraphs
+      .filter((c) => c.parent === sg)
+      .map((c) => ({ sg: c, box: packSubgraph(c) }))
+      .filter((entry): entry is { sg: ParsedSubgraph; box: NonNullable<ReturnType<typeof packSubgraph>> } => Boolean(entry.box));
+
+    if (directNodes.length === 0 && childBoxes.length === 0) return null;
+
+    const offsets = new Map<string, [number, number]>();
+    const allNodeIds: string[] = [];
+    const items: Array<{ key: string; width: number; height: number; move: (x: number, y: number) => void }> = [];
+
+    for (const n of directNodes) {
+      allNodeIds.push(n.id);
+      nodeCluster.set(n.id, n.id);
+      items.push({
+        key: n.id,
+        width: n.width,
+        height: n.height,
+        move: (x, y) => offsets.set(n.id, [x, y]),
+      });
+    }
+    for (const { sg: childSg, box } of childBoxes) {
+      const key = `__sg_${childSg.id}`;
+      for (const nid of box.nodeIds) {
+        allNodeIds.push(nid);
+        nodeCluster.set(nid, key);
+      }
+      items.push({
+        key,
+        width: box.width,
+        height: box.height,
+        move: (x, y) => offsets.set(key, [x, y]),
+      });
+    }
+
+    const memberSet = new Set(allNodeIds);
+    const internalEdges: Array<[string, string]> = [];
+    for (const e of doc.edges) {
+      if (memberSet.has(e.from) && memberSet.has(e.to)) {
+        const kf = nodeCluster.get(e.from);
+        const kt = nodeCluster.get(e.to);
+        if (kf && kt && kf !== kt) internalEdges.push([kf, kt]);
+      }
+    }
+
+    const size = packClusterItems(items, internalEdges, sg.direction ?? doc.direction, 72, 36, {
+      left: 24,
+      top: 60,
+      right: 24,
+      bottom: 24,
+    });
+
+    const move = (ox: number, oy: number) => {
+      for (const n of directNodes) {
+        const [lx, ly] = offsets.get(n.id) ?? [24, 60];
+        n.x = ox + lx;
+        n.y = oy + ly;
+      }
+      for (const { sg: childSg, box } of childBoxes) {
+        const [lx, ly] = offsets.get(`__sg_${childSg.id}`) ?? [24, 60];
+        box.move(ox + lx, oy + ly);
+      }
+    };
+    return { ...size, move, nodeIds: allNodeIds };
+  };
+
+  const rootItems: Array<{ key: string; width: number; height: number; move: (x: number, y: number) => void }> = [];
+  const rootCluster = new Map<string, string>();
+  for (const sg of subgraphs) {
+    if (sg.parent) continue;
+    const box = packSubgraph(sg);
+    if (!box) continue;
+    const key = `__sg_${sg.id}`;
+    for (const nid of box.nodeIds) rootCluster.set(nid, key);
+    rootItems.push({ key, width: box.width, height: box.height, move: box.move });
+  }
+  for (const n of doc.nodes) {
+    if (rootCluster.has(n.id)) continue;
+    rootCluster.set(n.id, n.id);
+    rootItems.push({
+      key: n.id,
+      width: n.width,
+      height: n.height,
+      move: (x, y) => {
+        n.x = x;
+        n.y = y;
+      },
+    });
+  }
+
+  const rootEdges: Array<[string, string]> = [];
+  for (const e of doc.edges) {
+    if (!nodeById.has(e.from) || !nodeById.has(e.to)) continue;
+    const kf = rootCluster.get(e.from);
+    const kt = rootCluster.get(e.to);
+    if (kf && kt && kf !== kt) rootEdges.push([kf, kt]);
+  }
+
+  packClusterItems(rootItems, rootEdges, doc.direction, 96, 48, {
+    left: 72,
+    top: doc.direction === 'LR' ? 196 : 96,
+    right: 72,
+    bottom: 72,
+  });
+}
+
+/** Separate top-level swimlane subgraphs into distinct horizontal bands when auto-layout leaves them overlapping. */
+function packOverlappingSwimlanes(doc: DiagramDocument, subgraphs: ParsedSubgraph[]): void {
+  const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
+  const topLevel = subgraphs
+    .filter((sg) => !sg.parent)
+    .map((sg, idx) => {
+      const members = sg.nodeIds.map((nid) => nodeMap.get(nid)).filter((n): n is DiagramNode => Boolean(n));
+      return { sg, idx, members };
+    })
+    .filter((entry) => entry.members.length > 0);
+  if (topLevel.length < 2) return;
+
+  const spanOf = (members: DiagramNode[]) => {
+    const minX = Math.min(...members.map((m) => m.x));
+    const maxR = Math.max(...members.map((m) => m.x + m.width));
+    const left = Math.max(16, minX - 18);
+    const width = Math.max(180, maxR - minX + 36);
+    return { minX, left, right: left + width };
+  };
+
+  const spans = topLevel.map((entry) => ({ ...entry, ...spanOf(entry.members) }));
+  let hasOverlap = doc.direction === 'TD';
+  if (!hasOverlap) {
+    for (let i = 0; i < spans.length && !hasOverlap; i++) {
+      for (let j = i + 1; j < spans.length; j++) {
+        if (spans[i].left < spans[j].right + 8 && spans[j].left < spans[i].right + 8) {
+          hasOverlap = true;
+          break;
+        }
+      }
+    }
+  }
+  if (!hasOverlap) return;
+
+  spans.sort((a, b) => a.minX - b.minX || a.idx - b.idx);
+  const claimedIds = new Set<string>();
+  let cursorX = 72;
+  for (const entry of spans) {
+    const uniqueMembers = entry.members.filter((m) => !claimedIds.has(m.id));
+    if (uniqueMembers.length === 0) continue;
+    for (const m of uniqueMembers) claimedIds.add(m.id);
+    const curMinX = Math.min(...uniqueMembers.map((m) => m.x));
+    const dx = Math.round((cursorX - curMinX) / 16) * 16;
+    for (const m of uniqueMembers) m.x += dx;
+    const maxR = Math.max(...uniqueMembers.map((m) => m.x + m.width));
+    const zoneRight = Math.max(cursorX - 18 + 180, maxR + 18);
+    cursorX = Math.ceil((zoneRight + 54) / 16) * 16;
+  }
+
+  // Keep ungrouped nodes clear of the packed swimlane bands
+  for (const n of doc.nodes) {
+    if (claimedIds.has(n.id)) continue;
+    if (n.x < cursorX) {
+      const overlapsBand = spans.some((entry) => {
+        const band = spanOf(entry.members);
+        return n.x < band.right + 16 && n.x + n.width > band.left - 16;
+      });
+      if (overlapsBand) {
+        n.x = cursorX;
+        cursorX = Math.ceil((n.x + n.width + 64) / 16) * 16;
+      }
+    }
+  }
+}
+
+function mirrorReversedLayout(doc: DiagramDocument): void {
+  if (doc.nodes.length === 0) return;
+  if (doc.direction === 'LR') {
+    const minX = Math.min(...doc.nodes.map((n) => n.x));
+    const maxR = Math.max(...doc.nodes.map((n) => n.x + n.width));
+    for (const n of doc.nodes) {
+      n.x = Math.max(72, Math.round((minX + maxR - (n.x + n.width)) / 16) * 16);
+    }
+  } else {
+    const minY = Math.min(...doc.nodes.map((n) => n.y));
+    const maxB = Math.max(...doc.nodes.map((n) => n.y + n.height));
+    for (const n of doc.nodes) {
+      n.y = Math.max(96, Math.round((minY + maxB - (n.y + n.height)) / 16) * 16);
+    }
+  }
+}
+
 /** How `subgraph` blocks import: as swimlanes on one canvas (the default) or as levels you drill into (D6). */
 export interface ImportOptions {
   subgraphs?: 'swimlanes' | 'levels' | 'frames';
@@ -1245,13 +1533,23 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
   const extracted = extractSections(rawInput);
   const { meta, mermaidSource } = extracted;
   const issues: ImportIssue[] = [...extracted.issues];
-  const parsedMermaid = parseMermaidFlowchart(mermaidSource, extracted.mermaidLineBase, issues);
-  const levelPlan =
-    options.subgraphs === 'levels' && !(Array.isArray(meta.zones) && meta.zones.length > 0)
-      ? planSubgraphLevels(parsedMermaid, issues)
-      : null;
-
   const doc = createBlankDocument();
+
+  const unsupported = detectUnsupportedMermaidDiagram(mermaidSource);
+  if (unsupported) {
+    issues.push({
+      level: 'error',
+      code: 'unsupported-mermaid-type',
+      line: extracted.mermaidLineBase,
+      message: `Mermaid "${unsupported}" diagrams are not supported. ConduitCraft imports Mermaid flowcharts (flowchart / graph).`,
+    });
+    const warnings = issues.filter((i) => i.level !== 'info').map((i) => (i.line ? `Line ${i.line}: ${i.message}` : i.message));
+    return { doc, warnings, issues, openedAsFlowchart: false };
+  }
+
+  const parsedMermaid = parseMermaidFlowchart(mermaidSource, extracted.mermaidLineBase, issues);
+  const explicitZones = Array.isArray(meta.zones) && meta.zones.length > 0;
+  const explicitFrames = Array.isArray(meta.frames) && meta.frames.length > 0;
   const declaredDiagramKind =
     meta.diagramKind === 'flowchart' ? 'flowchart' : meta.diagramKind === 'architecture' ? 'architecture' : undefined;
   const detectedFlowchart = declaredDiagramKind === undefined && mermaidLooksLikeFlowchart(mermaidSource);
@@ -1264,7 +1562,17 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
         ? 'LR'
         : parsedMermaid.direction;
 
+  const effectiveSubgraphs: 'swimlanes' | 'levels' | 'frames' =
+    options.subgraphs ??
+    (doc.direction === 'TD' && parsedMermaid.subgraphs.length > 0 && !explicitZones && !explicitFrames ? 'frames' : 'swimlanes');
+
+  const levelPlan =
+    effectiveSubgraphs === 'levels' && !explicitZones
+      ? planSubgraphLevels(parsedMermaid, issues)
+      : null;
+
   if (meta.title?.trim()) doc.title = meta.title.trim();
+  else if (parsedMermaid.accTitle) doc.title = parsedMermaid.accTitle;
   else doc.title = 'Imported Architecture';
 
   if (meta.systemTag?.trim()) doc.systemTag = meta.systemTag.trim();
@@ -1445,6 +1753,7 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
   const usedOverrides = new Set<number>();
   const rawOverrides = meta.edges || [];
 
+  const invisibleEdgeIds = new Set<string>();
   parsedMermaid.edges.forEach((me, idx) => {
     const overrideIdx = rawOverrides.findIndex(
       (ov, oIdx) => !usedOverrides.has(oIdx) && ov.from === me.from && ov.to === me.to,
@@ -1452,8 +1761,10 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
     const ov = overrideIdx >= 0 ? rawOverrides[overrideIdx] : undefined;
     if (overrideIdx >= 0) usedOverrides.add(overrideIdx);
 
+    const id = ov?.id || `edge-${idx + 1}-${me.from}-${me.to}`;
+    if (me.invisible && !ov) invisibleEdgeIds.add(id);
     edges.push({
-      id: ov?.id || `edge-${idx + 1}-${me.from}-${me.to}`,
+      id,
       from: me.from,
       to: me.to,
       sourcePort: normalizePortSide(ov?.sourcePort),
@@ -1559,7 +1870,15 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
   // Layout nodes that do not have explicit [x, y] coordinates
   if (doc.nodes.length > 0) {
     if (explicitPositions.size === 0) {
-      autoLayoutDocument(doc);
+      if (effectiveSubgraphs === 'frames' && !levelPlan && parsedMermaid.subgraphs.length > 0 && !explicitFrames) {
+        layoutSubgraphClusters(doc, parsedMermaid.subgraphs, parsedMermaid.nodes);
+      } else {
+        autoLayoutDocument(doc);
+        if (parsedMermaid.reversed) mirrorReversedLayout(doc);
+        if (effectiveSubgraphs === 'swimlanes' && !levelPlan && parsedMermaid.subgraphs.length > 0 && !explicitZones) {
+          packOverlappingSwimlanes(doc, parsedMermaid.subgraphs);
+        }
+      }
     } else if (explicitPositions.size < doc.nodes.length) {
       const saved = new Map<string, [number, number]>();
       for (const n of doc.nodes) {
@@ -1575,11 +1894,14 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
       }
     }
   }
+  if (invisibleEdgeIds.size > 0) {
+    doc.edges = doc.edges.filter((e) => !invisibleEdgeIds.has(e.id));
+  }
 
   // Zones (from YAML or synthesized from Mermaid subgraphs)
   const zones: DiagramZone[] = [];
-  if (Array.isArray(meta.zones) && meta.zones.length > 0) {
-    meta.zones.forEach((z, idx) => {
+  if (explicitZones) {
+    meta.zones!.forEach((z, idx) => {
       zones.push({
         id: z.id || `zone-${idx + 1}`,
         number: String(z.number ?? String(idx + 1).padStart(2, '0')),
@@ -1589,7 +1911,7 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
         width: typeof z.width === 'number' ? z.width : 320,
       });
     });
-  } else if (options.subgraphs === 'frames' && !levelPlan && parsedMermaid.subgraphs.length > 0 && !(Array.isArray(meta.frames) && meta.frames.length > 0)) {
+  } else if (effectiveSubgraphs === 'frames' && !levelPlan && parsedMermaid.subgraphs.length > 0 && !explicitFrames) {
     // Frames instead of swimlanes: no zones are made for the subgraphs.
   } else if (!levelPlan && parsedMermaid.subgraphs.length > 0) {
     const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
@@ -1615,13 +1937,20 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
   // Frames (F-09), or the file's subgraphs as frames (D1b)
   const frames = coerceFrames(meta.frames);
   if (frames.length > 0) doc.frames = frames;
-  else if (options.subgraphs === 'frames' && !levelPlan && parsedMermaid.subgraphs.length > 0) {
+  else if (effectiveSubgraphs === 'frames' && !levelPlan && parsedMermaid.subgraphs.length > 0) {
     const { frames: made, ids } = framesFromSubgraphs(parsedMermaid.subgraphs, doc.nodes);
     if (made.length > 0) {
       doc.frames = made;
       adoptByGeometry(doc);
       const byId = new Map(doc.nodes.map((n) => [n.id, n]));
-      const stray = parsedMermaid.subgraphs.some((sg) => sg.nodeIds.some((nid) => byId.has(nid) && byId.get(nid)!.frameId !== ids.get(sg)));
+      const stray = parsedMermaid.subgraphs.some((sg) =>
+        sg.nodeIds.some(
+          (nid) =>
+            byId.has(nid) &&
+            byId.get(nid)!.frameId !== ids.get(sg) &&
+            !parsedMermaid.subgraphs.some((child) => child.parent === sg && child.nodeIds.includes(nid)),
+        ),
+      );
       if (stray) {
         issues.push({ level: 'info', code: 'frames-overlap', message: 'Some groups overlap after layout, so a component may sit inside the frame of a neighbouring group. Drag it to put it right.' });
       }

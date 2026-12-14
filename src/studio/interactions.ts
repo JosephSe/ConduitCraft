@@ -102,6 +102,7 @@ import {
   panToNodeIfNeeded,
   performUndo,
   pushHistory,
+  replaceFile,
   mutateWithHistory,
   screenToWorld,
   setPendingRestoreOffer,
@@ -1167,8 +1168,7 @@ export async function applyImportedText(
       void openAsNewDiagram(parsed.doc, jsonMsg, { pickSelection: firstNodeSelection, keepFile: true });
       return true;
     }
-    pushHistory();
-    app.doc = parsed.doc;
+    replaceFile(parsed.doc);
     setSelection(firstNodeSelection(app.doc));
     clearSimulation();
     renderAll(true);
@@ -1216,22 +1216,28 @@ export async function applyImportedText(
     if (openedAsFlowchart) void import('./flowchartNotice').then((m) => m.notifyOpenedAsFlowchart());
   };
   if (!asNewDiagram) {
-    pushHistory();
-    app.doc = importedDoc;
+    replaceFile(importedDoc);
     setSelection(firstNodeSelection(app.doc));
     clearSimulation();
     renderAll(true);
     requestAnimationFrame(fitToViewport);
   }
 
-  if (issues.length > 0 || warnings.length > 0) {
+  const problems = issues.filter((i) => i.level !== 'info');
+  if (problems.length > 0 || warnings.length > 0) {
     codeSyncDiagnostics.dataset.tone = 'warn';
-    const summary = issues
+    const formatProblem = (idx = 0): string => {
+      const issue = problems[idx];
+      if (!issue) return warnings[idx] || '';
+      return issue.line ? `[Line ${issue.line}] ${issue.message}` : issue.message;
+    };
+    const summary = problems
       .slice(0, 3)
-      .map((_, i) => formatIssue(i))
+      .map((_, i) => formatProblem(i))
       .join(' · ');
     codeSyncDiagnostics.textContent = summary || warnings[0];
-    const msg = `Imported ${importedDoc.nodes.length} nodes (${issues.length || warnings.length} warning${(issues.length || warnings.length) === 1 ? '' : 's'}: ${formatIssue(0)})`;
+    const count = problems.length || warnings.length;
+    const msg = `Imported ${importedDoc.nodes.length} nodes (${count} warning${count === 1 ? '' : 's'}: ${formatProblem(0)})`;
     hudStatusTip.textContent = msg;
     finishImport(`Imported ${importedDoc.nodes.length} components with warnings`);
   } else {
