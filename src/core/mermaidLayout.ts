@@ -1,5 +1,12 @@
-import { expandStageToFit, placedNodeSize } from './layout';
-import type { DiagramDocument, DiagramNode, NodeKind, StreamTone } from '../types';
+import { expandStageToFit, placedNodeSize, type AutoLayoutOptions, type LayoutDirection, type LayoutSpacing } from './layout';
+import type { DiagramDocument, DiagramFrame, DiagramNode, DiagramZone, NodeKind, StreamTone } from '../types';
+import { frameAround } from './frameOps';
+
+export interface SmartLayoutResult {
+  components: number;
+  frames: number;
+  zones: number;
+}
 
 export interface LayoutSubgraph {
   id: string;
@@ -369,7 +376,7 @@ function layoutComp(
       for (const e of compEdges) {
         if (e.label && lK.has(e.from) && rK.has(e.to)) {
           const w = Math.max(88, Math.round(e.label.length * 7.6 + 26));
-          if (w > gap) gap = Math.min(220, Math.ceil((w + 24) / 16) * 16);
+          if (w > gap) gap = Math.max(lGap, Math.min(lGap + 116, Math.ceil((w + 24) / 16) * 16));
         }
       }
     }
@@ -528,7 +535,9 @@ export function layoutSubgraphClusters(
   doc: DiagramDocument,
   subgraphs: LayoutSubgraph[],
   nodeSg: Map<string, LayoutSubgraph | undefined>,
+  gaps?: { clusterLayer: number; clusterNode: number; rootLayer: number; rootNode: number },
 ): void {
+  const g = gaps ?? { clusterLayer: 72, clusterNode: 40, rootLayer: 96, rootNode: 56 };
   sizeAll(doc);
   const byId = new Map(doc.nodes.map((n) => [n.id, n]));
   const nodeDecl = new Map(doc.nodes.map((n, i) => [n.id, i]));
@@ -559,7 +568,7 @@ export function layoutSubgraphClusters(
         ...directs.map((n) => mkItem(n.id, n.width, n.height, mode === 'out' ? Math.round(sgDir === 'LR' ? n.y : n.x) : nodeDecl.get(n.id)!, n.kind)),
         ...kids.map(([c, box]) => mkItem(`__sg_${c.id}`, box[0], box[1], mode === 'out' ? Math.round(Math.min(...box[3].map((id) => (sgDir === 'LR' ? byId.get(id)!.y : byId.get(id)!.x)))) : box[4])),
       ];
-      const [w, h] = layoutGraph(items, internal, sgDir, 72, 40, [24, 60, 24, 24], undefined, undefined, false, true);
+      const [w, h] = layoutGraph(items, internal, sgDir, g.clusterLayer, g.clusterNode, [24, 60, 24, 24], undefined, undefined, false, true);
       const mv = (ox: number, oy: number) => {
         for (const n of directs) { const [lx, ly] = off.get(n.id) ?? [24, 60]; n.x = ox + lx; n.y = oy + ly; }
         for (const [c, box] of kids) { const [lx, ly] = off.get(`__sg_${c.id}`) ?? [24, 60]; box[2](ox + lx, oy + ly); }
@@ -589,7 +598,7 @@ export function layoutSubgraphClusters(
       rootItems.push({ k: n.id, w: n.width, h: n.height, d: nodeDecl.get(n.id)!, kind: n.kind, mv: (x, y) => { n.x = x; n.y = y; } });
     }
     const [rootEdges] = groupEdges(doc.edges, new Set(doc.nodes.map((n) => n.id)), byId, dir, 'none', rootC);
-    layoutGraph(rootItems, rootEdges, dir, 96, 56, [72, dir === 'LR' ? 196 : 96, 72, 72], dir === 'LR' ? 352 : 840, dir === 'LR' ? 196 : 64, false, true);
+    layoutGraph(rootItems, rootEdges, dir, g.rootLayer, g.rootNode, [72, dir === 'LR' ? 196 : 96, 72, 72], dir === 'LR' ? 352 : 840, dir === 'LR' ? 196 : 64, false, true);
   }
   expandStageToFit(doc);
 }
@@ -679,4 +688,304 @@ export function mirrorReversedLayout(doc: DiagramDocument): void {
     if (doc.direction === 'LR') n.x = Math.max(72, snap(x0 + x1 - (n.x + n.width)));
     else n.y = Math.max(96, snap(y0 + y1 - (n.y + n.height)));
   }
+}
+
+const GAPS: Record<LayoutDirection, Record<LayoutSpacing, { layer: number; node: number; cLayer: number; cNode: number; rLayer: number; rNode: number; laneGap: number }>> = {
+  LR: {
+    compact: { layer: 64, node: 32, cLayer: 48, cNode: 24, rLayer: 64, rNode: 36, laneGap: 40 },
+    comfortable: { layer: 104, node: 56, cLayer: 72, cNode: 40, rLayer: 96, rNode: 56, laneGap: 56 },
+    spacious: { layer: 160, node: 88, cLayer: 104, cNode: 64, rLayer: 136, rNode: 80, laneGap: 80 },
+  },
+  TD: {
+    compact: { layer: 64, node: 32, cLayer: 48, cNode: 24, rLayer: 64, rNode: 36, laneGap: 40 },
+    comfortable: { layer: 96, node: 56, cLayer: 72, cNode: 40, rLayer: 96, rNode: 56, laneGap: 56 },
+    spacious: { layer: 152, node: 88, cLayer: 104, cNode: 64, rLayer: 136, rNode: 80, laneGap: 80 },
+  },
+};
+
+type Rect = { x: number; y: number; width: number; height: number };
+const overlapRect = (a: Rect, b: Rect, pad = 16) =>
+  a.x < b.x + b.width + pad && a.x + a.width + pad > b.x && a.y < b.y + b.height + pad && a.y + a.height + pad > b.y;
+
+function resolveLockedOverlaps(
+  units: { rect: () => Rect; shift: (dx: number, dy: number) => void }[],
+  fixedRects: Rect[],
+  dir: LayoutDirection,
+): void {
+  if (!fixedRects.length || !units.length) return;
+  for (let pass = 0; pass < units.length * 4; pass++) {
+    let moved = false;
+    for (let i = 0; i < units.length; i++) {
+      const blockers = [...fixedRects, ...units.slice(0, i).map((u) => u.rect())];
+      const cur = units[i].rect();
+      const hit = blockers.find((b) => overlapRect(cur, b));
+      if (!hit) continue;
+      if (dir === 'LR') {
+        const dy = Math.max(24, snap(hit.y + hit.height + 24) - cur.y);
+        units[i].shift(0, dy);
+      } else {
+        const dx = Math.max(24, snap(hit.x + hit.width + 24) - cur.x);
+        units[i].shift(dx, 0);
+      }
+      moved = true;
+    }
+    if (!moved) break;
+  }
+}
+
+function refitUnlockedFrames(doc: DiagramDocument, frames: DiagramFrame[], lockedIds: Set<string>): void {
+  const byParent = new Map<string | undefined, DiagramFrame[]>();
+  for (const f of frames) (byParent.get(f.parentId) ?? byParent.set(f.parentId, []).get(f.parentId)!).push(f);
+  const nonEmpty = new Set<string>();
+  const refit = (f: DiagramFrame): boolean => {
+    const kids = byParent.get(f.id) ?? [];
+    const nonemptyKids = kids.filter((c) => refit(c));
+    const direct = doc.nodes.filter((n) => n.frameId === f.id);
+    if (!direct.length && !nonemptyKids.length) return false;
+    nonEmpty.add(f.id);
+    if (!lockedIds.has(f.id)) {
+      const r = frameAround([...direct, ...nonemptyKids]);
+      f.x = Math.round(r.x);
+      f.y = Math.round(r.y);
+      f.width = Math.max(96, Math.round(r.width));
+      f.height = Math.max(72, Math.round(r.height));
+    }
+    return true;
+  };
+  for (const f of byParent.get(undefined) ?? []) refit(f);
+}
+
+export function smartAutoLayout(doc: DiagramDocument, options?: AutoLayoutOptions): SmartLayoutResult {
+  if (!doc.nodes.length) return { components: 0, frames: 0, zones: 0 };
+  const prevNodes = new Map(doc.nodes.map((n) => [n.id, { x: n.x, y: n.y, w: n.width, h: n.height }]));
+  const prevFrames = new Map((doc.frames ?? []).map((f) => [f.id, { x: f.x, y: f.y, w: f.width, h: f.height }]));
+  const prevZones = new Map(doc.zones.map((z) => [z.id, { x: z.x, w: z.width }]));
+
+  const direction: LayoutDirection = options?.direction ?? doc.direction ?? 'LR';
+  const spacing: LayoutSpacing = options?.spacing ?? 'comfortable';
+  const gaps = GAPS[direction][spacing];
+  const isSel = Boolean(options?.selectionOnly && options.selectedNodeIds && options.selectedNodeIds.length >= 2);
+  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+  const decl = new Map(doc.nodes.map((n, i) => [n.id, i]));
+
+  if (isSel) {
+    const selSet = new Set(options!.selectedNodeIds);
+    const sel = doc.nodes.filter((n) => selSet.has(n.id) && !n.locked);
+    if (sel.length < 2) return { components: 0, frames: 0, zones: 0 };
+    const [ix0, iy0, ix1, iy1] = boxSpan(sel);
+    const initCX = (ix0 + ix1) / 2, initCY = (iy0 + iy1) / 2;
+    for (const n of sel) Object.assign(n, placedNodeSize(n, doc.diagramKind));
+    const selActive = new Set(sel.map((n) => n.id));
+    const [internal, extSum] = groupEdges(doc.edges, selActive, byId, direction, 'both');
+    layoutGraph(
+      sel.map((n) => {
+        const ex = extSum.get(n.id);
+        return { k: n.id, w: n.width, h: n.height, d: decl.get(n.id)!, kind: n.kind, ext: ex ? ex[0] / ex[1] : undefined, mv: (x, y) => { n.x = x; n.y = y; } };
+      }),
+      internal, direction, gaps.layer, gaps.node, direction === 'LR' ? [72, 196, 72, 72] : [64, 96, 64, 72],
+      undefined, undefined, false, true,
+    );
+    const [nx0, ny0, nx1, ny1] = boxSpan(sel);
+    const dx = snap(initCX - (nx0 + nx1) / 2), dy = snap(initCY - (ny0 + ny1) / 2);
+    for (const n of sel) { n.x = Math.max(32, n.x + dx); n.y = Math.max(32, n.y + dy); }
+  } else {
+    const frames = doc.frames ?? [];
+    const lockedFrames = new Set(frames.filter((f) => f.locked).map((f) => f.id));
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const f of frames) if (f.parentId && lockedFrames.has(f.parentId) && !lockedFrames.has(f.id)) { lockedFrames.add(f.id); grew = true; }
+    }
+    const fixedIds = new Set(doc.nodes.filter((n) => n.locked || (n.frameId !== undefined && lockedFrames.has(n.frameId))).map((n) => n.id));
+    const movable = doc.nodes.filter((n) => !fixedIds.has(n.id));
+    if (!movable.length) return { components: 0, frames: 0, zones: 0 };
+
+    doc.direction = direction;
+    const fixedRects: Rect[] = [
+      ...doc.nodes.filter((n) => fixedIds.has(n.id)),
+      ...frames.filter((f) => lockedFrames.has(f.id)),
+    ];
+
+    const unlockedFrames = frames.filter((f) => !lockedFrames.has(f.id));
+    const unlockedFrameMap = new Map(unlockedFrames.map((f) => [f.id, f]));
+    const movableInFrames = movable.some((n) => n.frameId && unlockedFrameMap.has(n.frameId));
+
+    if (unlockedFrames.length && movableInFrames) {
+      const sgMap = new Map<string, LayoutSubgraph>();
+      const sgs: LayoutSubgraph[] = unlockedFrames.map((f) => {
+        const sg: LayoutSubgraph = { id: f.id, title: f.title, nodeIds: [] };
+        sgMap.set(f.id, sg);
+        return sg;
+      });
+      for (const f of unlockedFrames) if (f.parentId && sgMap.has(f.parentId)) sgMap.get(f.id)!.parent = sgMap.get(f.parentId);
+      const nodeSg = new Map<string, LayoutSubgraph | undefined>();
+      for (const n of movable) {
+        const sg = n.frameId ? sgMap.get(n.frameId) : undefined;
+        nodeSg.set(n.id, sg);
+        for (let cur = sg; cur; cur = cur.parent) cur.nodeIds.push(n.id);
+      }
+      layoutSubgraphClusters({ ...doc, nodes: movable }, sgs, nodeSg, {
+        clusterLayer: gaps.cLayer, clusterNode: gaps.cNode, rootLayer: gaps.rLayer, rootNode: gaps.rNode,
+      });
+      refitUnlockedFrames(doc, frames, lockedFrames);
+      if (fixedRects.length) {
+        const descIds = (rootId: string) => {
+          const out = new Set([rootId]);
+          for (let ch = true; ch; ) {
+            ch = false;
+            for (const f of unlockedFrames) if (f.parentId && out.has(f.parentId) && !out.has(f.id)) { out.add(f.id); ch = true; }
+          }
+          return out;
+        };
+        const units: { rect: () => Rect; shift: (dx: number, dy: number) => void }[] = [];
+        for (const f of unlockedFrames) {
+          if (f.parentId && unlockedFrameMap.has(f.parentId)) continue;
+          if (!sgMap.get(f.id)!.nodeIds.length) continue;
+          const fIds = descIds(f.id);
+          const fList = unlockedFrames.filter((uf) => fIds.has(uf.id));
+          const mList = movable.filter((n) => n.frameId && fIds.has(n.frameId));
+          units.push({
+            rect: () => ({ x: f.x, y: f.y, width: f.width, height: f.height }),
+            shift: (dx, dy) => {
+              for (const uf of fList) { uf.x += dx; uf.y += dy; }
+              for (const mn of mList) { mn.x += dx; mn.y += dy; }
+            },
+          });
+        }
+        for (const n of movable) {
+          if (n.frameId && unlockedFrameMap.has(n.frameId)) continue;
+          units.push({ rect: () => n, shift: (dx, dy) => { n.x += dx; n.y += dy; } });
+        }
+        resolveLockedOverlaps(units, fixedRects, direction);
+      }
+    } else if (doc.zones.length > 0 && movable.some((n) => doc.zones.some((z) => { const cx = n.x + n.width / 2; return cx >= z.x && cx < z.x + z.width; }))) {
+      const sortedZones = [...doc.zones].sort((a, b) => a.x - b.x);
+      const zMembers = sortedZones.map(() => [] as DiagramNode[]);
+      const ungrouped: DiagramNode[] = [];
+      const zoneOf = new Map<string, number>();
+      for (const n of movable) {
+        const cx = n.x + n.width / 2;
+        const idx = sortedZones.findIndex((z) => cx >= z.x && cx < z.x + z.width);
+        if (idx >= 0) { zMembers[idx].push(n); zoneOf.set(n.id, idx); }
+        else ungrouped.push(n);
+      }
+      for (const n of movable) Object.assign(n, placedNodeSize(n, doc.diagramKind));
+
+      const pre: DiagramNode[] = [], post: DiagramNode[] = [];
+      for (const n of ungrouped) {
+        const toZoned = doc.edges.some((e) => e.from === n.id && zoneOf.has(e.to));
+        const fromZoned = doc.edges.some((e) => e.to === n.id && zoneOf.has(e.from));
+        if (toZoned && !fromZoned) pre.push(n);
+        else post.push(n);
+      }
+
+      type Macro = { nodes: DiagramNode[]; zone?: DiagramZone; fixed?: DiagramNode[] };
+      const zFixed = sortedZones.map((z) =>
+        doc.nodes.filter((n) => fixedIds.has(n.id) && n.x + n.width / 2 >= z.x && n.x + n.width / 2 < z.x + z.width),
+      );
+      const macros: Macro[] = [
+        ...(pre.length ? [{ nodes: pre }] : []),
+        ...sortedZones.map((zone, i) => ({ nodes: zMembers[i], zone, fixed: zFixed[i] })),
+        ...(post.length ? [{ nodes: post }] : []),
+      ];
+
+      const packMacro = (ms: DiagramNode[], useExt: boolean): [number, number] => {
+        if (!ms.length) return [180, 0];
+        if (ms.length === 1) { ms[0].x = 18; ms[0].y = 0; return [Math.max(180, ms[0].width + 36), ms[0].height]; }
+        const [internal, extSum] = groupEdges(doc.edges, new Set(ms.map((m) => m.id)), byId, direction, useExt ? 'both' : 'none');
+        const [w, h] = layoutGraph(
+          ms.map((m) => {
+            const ex = extSum.get(m.id);
+            return { k: m.id, w: m.width, h: m.height, d: decl.get(m.id)!, kind: m.kind, ext: ex ? ex[0] / ex[1] : undefined, mv: (x, y) => { m.x = x; m.y = y; } };
+          }),
+          internal, direction, gaps.cLayer, gaps.cNode, [18, 0, 18, 0], undefined, undefined, false, true,
+        );
+        return [Math.max(180, w), h];
+      };
+
+      const initW = macros.map((mc) => packMacro(mc.nodes, false)[0]);
+      for (const useExt of [false, true]) {
+        let curX = 72;
+        macros.forEach((mc, idx) => {
+          const z = mc.zone;
+          const keepZ = Boolean(z?.locked || mc.fixed?.length);
+          if (!mc.nodes.length) {
+            if (z) {
+              if (!keepZ) z.x = snap(curX);
+              curX = Math.max(curX, z.x + z.width + gaps.laneGap);
+            }
+            return;
+          }
+          const boxW = useExt ? packMacro(mc.nodes, true)[0] : initW[idx];
+          const [x0, y0, x1, y1] = boxSpan(mc.nodes);
+          const cW = x1 - x0;
+          let targetLeft = snap(curX);
+          if (z) {
+            if (keepZ) {
+              targetLeft = z.x + Math.round((z.width - cW) / 2);
+            } else {
+              const zW = Math.ceil(Math.max(180, cW + 36, boxW) / 16) * 16;
+              z.x = snap(curX);
+              z.width = zW;
+              targetLeft = z.x + Math.round((zW - cW) / 2);
+            }
+          }
+          const dx = snap(targetLeft - x0);
+          const minY = direction === 'LR' ? 196 : 160;
+          const dy = Math.max(minY, snap(352 - (y1 - y0) / 2)) - y0;
+          for (const m of mc.nodes) {
+            m.x += dx;
+            m.y += dy;
+            if (z) {
+              const clamped = Math.max(z.x, Math.min(z.x + z.width - m.width, m.x));
+              m.x = z.width >= m.width ? clamped : Math.round(z.x + (z.width - m.width) / 2);
+            }
+          }
+          curX = z ? z.x + z.width + gaps.laneGap : snap(x1 + dx + gaps.laneGap);
+        });
+      }
+      if (fixedRects.length) {
+        resolveLockedOverlaps(
+          movable.map((n) => ({ rect: () => n, shift: (dx, dy) => { n.x += dx; n.y += dy; } })),
+          fixedRects, direction,
+        );
+      }
+    } else {
+      for (const n of movable) Object.assign(n, placedNodeSize(n, doc.diagramKind));
+      const mSet = new Set(movable.map((n) => n.id));
+      const [internal, extSum] = fixedRects.length
+        ? groupEdges(doc.edges, mSet, byId, direction, 'both')
+        : [doc.edges.filter((e) => mSet.has(e.from) && mSet.has(e.to)), new Map<string, [number, number]>()];
+      layoutGraph(
+        movable.map((n) => {
+          const ex = extSum.get(n.id);
+          return { k: n.id, w: n.width, h: n.height, d: decl.get(n.id)!, kind: n.kind, ext: ex ? ex[0] / ex[1] : undefined, mv: (x, y) => { n.x = x; n.y = y; } };
+        }),
+        internal, direction, gaps.layer, gaps.node, direction === 'LR' ? [72, 196, 72, 72] : [64, 96, 64, 72],
+        direction === 'LR' ? 352 : 840, direction === 'LR' ? 196 : 64, true, true,
+      );
+      if (fixedRects.length) {
+        resolveLockedOverlaps(
+          movable.map((n) => ({ rect: () => n, shift: (dx, dy) => { n.x += dx; n.y += dy; } })),
+          fixedRects, direction,
+        );
+      }
+    }
+  }
+
+  let components = 0, framesChanged = 0, zonesChanged = 0;
+  for (const n of doc.nodes) {
+    const p = prevNodes.get(n.id)!;
+    if (p.x !== n.x || p.y !== n.y || p.w !== n.width || p.h !== n.height) components++;
+  }
+  for (const f of doc.frames ?? []) {
+    const p = prevFrames.get(f.id);
+    if (p && (p.x !== f.x || p.y !== f.y || p.w !== f.width || p.h !== f.height)) framesChanged++;
+  }
+  for (const z of doc.zones) {
+    const p = prevZones.get(z.id)!;
+    if (p.x !== z.x || p.w !== z.width) zonesChanged++;
+  }
+  if (components || framesChanged || zonesChanged) expandStageToFit(doc);
+  return { components, frames: framesChanged, zones: zonesChanged };
 }
