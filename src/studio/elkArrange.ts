@@ -26,10 +26,11 @@ export async function arrangeWithElk(options: { direction?: LayoutDirection; spa
     }
     const before = new Map(app.doc.nodes.map((n) => [n.id, { x: n.x, y: n.y }]));
     let moved = 0;
+    let frames = 0;
     let zones = 0;
     const changed = mutateWithHistory(() => {
-      ({ components: moved, zones } = applyElkPlan(app.doc, plan));
-      return moved > 0 || zones > 0;
+      ({ components: moved, frames, zones } = applyElkPlan(app.doc, plan));
+      return moved > 0 || frames > 0 || zones > 0;
     });
     if (!changed) {
       notify('Already arranged this way.');
@@ -38,7 +39,10 @@ export async function arrangeWithElk(options: { direction?: LayoutDirection; spa
     renderAll(true);
     fitToViewport();
     glide(before);
-    const lanes = zones > 0 ? `, and fitted ${zones} ${zones === 1 ? 'swimlane' : 'swimlanes'} around them` : '';
+    const extras: string[] = [];
+    if (frames > 0) extras.push(`${frames} ${frames === 1 ? 'frame' : 'frames'}`);
+    if (zones > 0) extras.push(`${zones} ${zones === 1 ? 'swimlane' : 'swimlanes'}`);
+    const lanes = extras.length > 0 ? `, and fitted ${extras.join(' and ')} around them` : '';
     notify(`Arranged ${moved} ${moved === 1 ? 'component' : 'components'} in layers${lanes}.`, {
       action: { label: 'Undo', onClick: () => performUndo() },
     });

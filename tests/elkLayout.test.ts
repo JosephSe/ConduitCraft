@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { applyElkPlan, planElkLayout } from '../src/core/elkLayout.ts';
+import { createFrame } from '../src/core/frameOps.ts';
 import { parseBlueprintJson } from '../src/exporter/blueprintJson.ts';
 import { createBlankDocument, createNodeFromStencil, createWireEdge } from '../src/templates/presets.ts';
 import type { DiagramDocument } from '../src/types.ts';
@@ -226,5 +227,87 @@ describe('layered (ELK) layout', () => {
 
     const again = await arrange(doc, { direction: 'TD' });
     assert.equal(again.moved, 0);
+  });
+
+  it('groups framed and nested-framed components in LR/TD, keeps locked frames fixed, and is idempotent', async () => {
+    for (const direction of ['LR', 'TD'] as const) {
+      const doc = createBlankDocument();
+      const outer = createFrame('outer', { x: 40, y: 40, width: 600, height: 320 }, 'blue', 'Outer');
+      const inner = createFrame('inner', { x: 64, y: 100, width: 260, height: 220 }, 'cyan', 'Inner');
+      inner.parentId = outer.id;
+      const lockedFrame = createFrame('f-lock', { x: 960, y: 400, width: 280, height: 220 }, 'rose', 'Locked');
+      lockedFrame.locked = true;
+      doc.frames = [outer, inner, lockedFrame];
+
+      const make = (id: string, x: number, y: number, frameId?: string) => {
+        const n = createNodeFromStencil('service', x, y, doc.nodes.length);
+        n.id = id;
+        n.title = id;
+        if (frameId) n.frameId = frameId;
+        doc.nodes.push(n);
+        return n;
+      };
+      const entry = make('entry', 500, 500);
+      const a = make('a', 96, 144, inner.id);
+      const b = make('b', 400, 144, outer.id);
+      const lockedNode = make('locked-n', 992, 464, lockedFrame.id);
+      doc.edges = [createWireEdge(entry.id, a.id), createWireEdge(a.id, b.id)];
+
+      await arrange(doc, { direction });
+      assert.equal(lockedNode.x, 992);
+      assert.equal(lockedNode.y, 464);
+      assert.deepEqual({ x: lockedFrame.x, y: lockedFrame.y, w: lockedFrame.width, h: lockedFrame.height }, { x: 960, y: 400, w: 280, h: 220 });
+      assert.ok(inner.x <= a.x && inner.x + inner.width >= a.x + a.width && inner.y <= a.y && inner.y + inner.height >= a.y + a.height);
+      assert.ok(outer.x <= inner.x && outer.x + outer.width >= inner.x + inner.width);
+      assert.ok(outer.x <= b.x && outer.x + outer.width >= b.x + b.width);
+
+      const second = await arrange(doc, { direction });
+      assert.equal(second.moved, 0, `${direction} compound frames must be idempotent`);
+    }
+  });
+
+  it('honors geometry-enclosed frame members without mutating doc during planElkLayout', async () => {
+    const doc = createBlankDocument();
+    const frame = createFrame('f1', { x: 80, y: 80, width: 520, height: 260 }, 'blue', 'Group');
+    doc.frames = [frame];
+    const a = createNodeFromStencil('service', 112, 144, 0);
+    a.id = 'a';
+    a.title = 'a';
+    const b = createNodeFromStencil('service', 352, 144, 1);
+    b.id = 'b';
+    b.title = 'b';
+    doc.nodes = [a, b];
+    doc.edges = [createWireEdge('a', 'b')];
+
+    const plan = await planElkLayout(doc, { direction: 'LR' });
+    assert.ok(plan?.frames?.has('f1'), 'plan computes refitted rect for f1');
+    assert.equal(a.frameId, undefined, 'planElkLayout does not mutate input nodes');
+    assert.equal(b.frameId, undefined);
+    applyElkPlan(doc, plan!);
+    assert.ok(frame.x <= a.x && frame.x + frame.width >= a.x + a.width);
+    assert.ok(frame.x <= b.x && frame.x + frame.width >= b.x + b.width);
+  });
+
+  it('arranges edgeless compound frames without crashing, keeps members inside without overlap, and is idempotent', async () => {
+    const doc = createBlankDocument();
+    const a = createNodeFromStencil('service', 100, 100, 0);
+    a.id = 'a';
+    const b = createNodeFromStencil('service', 140, 140, 1);
+    b.id = 'b';
+    doc.nodes = [a, b];
+    const frame = createFrame('f1', { x: 60, y: 40, width: 320, height: 240 }, 'blue', 'Group');
+    doc.frames = [frame];
+    a.frameId = frame.id;
+    b.frameId = frame.id;
+
+    await arrange(doc, { direction: 'LR' });
+    assert.equal(overlap(a, b), false, 'edgeless framed nodes must not overlap');
+    assert.ok(frame.x <= a.x && frame.x + frame.width >= a.x + a.width);
+    assert.ok(frame.x <= b.x && frame.x + frame.width >= b.x + b.width);
+    assert.ok(frame.y <= a.y && frame.y + frame.height >= a.y + a.height);
+    assert.ok(frame.y <= b.y && frame.y + frame.height >= b.y + b.height);
+
+    const again = await arrange(doc, { direction: 'LR' });
+    assert.equal(again.moved, 0, 'edgeless compound frame layout must be idempotent');
   });
 });

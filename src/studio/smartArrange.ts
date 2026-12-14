@@ -19,25 +19,24 @@ export async function arrangeSmart(options: AutoLayoutOptions = {}, label?: stri
   busy = true;
   try {
     const isSel = Boolean(options.selectionOnly && options.selectedNodeIds && options.selectedNodeIds.length >= 2);
+    const lockedFrames = new Set((app.doc.frames ?? []).filter((f) => f.locked).map((f) => f.id));
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const f of app.doc.frames ?? []) {
+        if (f.parentId && lockedFrames.has(f.parentId) && !lockedFrames.has(f.id)) {
+          lockedFrames.add(f.id);
+          grew = true;
+        }
+      }
+    }
     if (isSel) {
       const selSet = new Set(options.selectedNodeIds);
-      const unlocked = app.doc.nodes.filter((n) => selSet.has(n.id) && !n.locked);
+      const unlocked = app.doc.nodes.filter((n) => selSet.has(n.id) && !n.locked && !(n.frameId && lockedFrames.has(n.frameId)));
       if (unlocked.length < 2) {
         notify('Selected components are locked, so there is nothing to arrange.');
         return;
       }
     } else {
-      const lockedFrames = new Set((app.doc.frames ?? []).filter((f) => f.locked).map((f) => f.id));
-      let grew = true;
-      while (grew) {
-        grew = false;
-        for (const f of app.doc.frames ?? []) {
-          if (f.parentId && lockedFrames.has(f.parentId) && !lockedFrames.has(f.id)) {
-            lockedFrames.add(f.id);
-            grew = true;
-          }
-        }
-      }
       const anyMovable = app.doc.nodes.some((n) => !n.locked && !(n.frameId && lockedFrames.has(n.frameId)));
       if (!anyMovable) {
         notify('Every component is locked, so there is nothing to arrange.');

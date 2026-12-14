@@ -314,4 +314,58 @@ describe('smartAutoLayout engine', () => {
     const second = smartAutoLayout(doc, { direction: 'LR' });
     assert.deepEqual(second, { components: 0, frames: 0, zones: 0 });
   });
+
+  it('adopts visually enclosed nodes without frameId, avoids empty frames, and anchors locked-node frames', () => {
+    const doc = createBlankDocument();
+    // Nodes physically sit inside f1, but frameId was not set yet (as happens before frameStage runs).
+    // Place fEmpty near default layout origin (72, 196) so f1 must avoid it.
+    const f1 = createFrame('f1', { x: 400, y: 120, width: 600, height: 320 }, 'blue', 'Group');
+    const fEmpty = createFrame('fEmpty', { x: 48, y: 160, width: 220, height: 140 }, 'amber', 'Empty');
+    const fHold = createFrame('fHold', { x: 1180, y: 120, width: 520, height: 260 }, 'emerald', 'Anchored');
+    doc.frames = [f1, fEmpty, fHold];
+
+    const a = addNode(doc, 'a', 'client', 432, 192);
+    const b = addNode(doc, 'b', 'service', 720, 192);
+    const c = addNode(doc, 'c', 'service', 1200, 192, { locked: true, frameId: fHold.id });
+    const d = addNode(doc, 'd', 'store', 1456, 192, { frameId: fHold.id });
+    doc.edges.push(edge('e1', a.id, b.id), edge('e2', b.id, c.id), edge('e3', c.id, d.id));
+
+    smartAutoLayout(doc, { direction: 'LR' });
+
+    assert.equal(a.frameId, f1.id);
+    assert.equal(b.frameId, f1.id);
+    assert.ok(f1.x <= a.x && f1.x + f1.width >= a.x + a.width);
+    assert.ok(f1.x <= b.x && f1.x + f1.width >= b.x + b.width);
+    // Empty frame does not collide with laid-out frame f1
+    assert.equal(overlap(f1, fEmpty, 4), false, 'f1 must not overlap empty frame');
+    // Frame containing locked node stays anchored without stretching
+    assert.equal(c.x, 1200);
+    assert.equal(d.x, 1456);
+    assert.deepEqual({ x: fHold.x, y: fHold.y, w: fHold.width, h: fHold.height }, { x: 1180, y: 120, w: 520, h: 260 });
+  });
+
+  it('selectionOnly honors frames when arranging inside a frame or across multiple frames', () => {
+    const doc = createBlankDocument();
+    const f1 = createFrame('f1', { x: 40, y: 40, width: 420, height: 280 }, 'blue', 'F1');
+    const f2 = createFrame('f2', { x: 520, y: 40, width: 420, height: 280 }, 'cyan', 'F2');
+    const fLocked = createFrame('fLocked', { x: 1000, y: 40, width: 320, height: 240 }, 'rose', 'Locked');
+    fLocked.locked = true;
+    doc.frames = [f1, f2, fLocked];
+
+    const a = addNode(doc, 'a', 'client', 240, 128, { frameId: f1.id });
+    const b = addNode(doc, 'b', 'service', 80, 128, { frameId: f1.id });
+    const c = addNode(doc, 'c', 'store', 600, 128, { frameId: f2.id });
+    const l = addNode(doc, 'l', 'service', 1056, 112, { frameId: fLocked.id });
+    doc.edges.push(edge('e1', a.id, b.id), edge('e2', b.id, c.id));
+
+    smartAutoLayout(doc, { direction: 'LR', selectionOnly: true, selectedNodeIds: [a.id, b.id, c.id, l.id] });
+
+    // Locked frame member must not move
+    assert.equal(l.x, 1056);
+    assert.equal(l.y, 112);
+    // Frames enclose their arranged members and do not overlap
+    assert.ok(f1.x <= a.x && f1.x + f1.width >= a.x + a.width && f1.x <= b.x && f1.x + f1.width >= b.x + b.width);
+    assert.ok(f2.x <= c.x && f2.x + f2.width >= c.x + c.width);
+    assert.equal(overlap(f1, f2), false, 'f1 and f2 should not overlap after multi-frame selection arrange');
+  });
 });

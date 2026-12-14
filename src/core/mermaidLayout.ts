@@ -1,6 +1,6 @@
 import { expandStageToFit, placedNodeSize, type AutoLayoutOptions, type LayoutDirection, type LayoutSpacing } from './layout';
 import type { DiagramDocument, DiagramFrame, DiagramNode, DiagramZone, NodeKind, StreamTone } from '../types';
-import { frameAround } from './frameOps';
+import { frameAndDescendantIds, frameAround, frameAtCentre, notesInFrames } from './frameOps';
 
 export interface SmartLayoutResult {
   components: number;
@@ -579,7 +579,12 @@ export function layoutSubgraphClusters(
 
     const topSgs = subgraphs.filter((sg) => !sg.parent);
     if (mode !== 'none') {
-      const minC = (s: LayoutSubgraph) => boxSpan(s.nodeIds.map((id) => byId.get(id)).filter((n): n is DiagramNode => Boolean(n)))[dir === 'LR' ? 0 : 1];
+      const minC = (s: LayoutSubgraph): number => {
+        const ns = s.nodeIds.map((id) => byId.get(id)).filter((n): n is DiagramNode => Boolean(n));
+        if (ns.length) return boxSpan(ns)[dir === 'LR' ? 0 : 1];
+        const kids = subgraphs.filter((c) => c.parent === s);
+        return kids.length ? Math.min(...kids.map(minC)) : 0;
+      };
       topSgs.sort((a, b) => (mode === 'in' ? minC(a) - minC(b) : minC(b) - minC(a)));
     }
 
@@ -755,11 +760,93 @@ function refitUnlockedFrames(doc: DiagramDocument, frames: DiagramFrame[], locke
   for (const f of byParent.get(undefined) ?? []) refit(f);
 }
 
+function adoptMissingFrameOwnership(doc: DiagramDocument): void {
+  const frames = doc.frames ?? [];
+  if (!frames.length) return;
+  const frameIds = new Set(frames.map((f) => f.id));
+  for (const node of doc.nodes) {
+    if (node.frameId && frameIds.has(node.frameId)) continue;
+    const owner = frameAtCentre(frames, node)?.id;
+    if (owner) node.frameId = owner;
+    else delete node.frameId;
+  }
+  for (const frame of frames) {
+    if (frame.parentId && frameIds.has(frame.parentId)) continue;
+    const inside = frameAndDescendantIds(frames, frame.id);
+    const area = frame.width * frame.height;
+    let parent: DiagramFrame | undefined;
+    for (const other of frames) {
+      const oArea = other.width * other.height;
+      if (inside.has(other.id) || oArea <= area) continue;
+      if (frame.x >= other.x && frame.y >= other.y && frame.x + frame.width <= other.x + other.width && frame.y + frame.height <= other.y + other.height) {
+        if (!parent || oArea < parent.width * parent.height) parent = other;
+      }
+    }
+    if (parent) frame.parentId = parent.id;
+    else delete frame.parentId;
+  }
+}
+
+function buildFrameLocks(doc: DiagramDocument): {
+  frames: DiagramFrame[];
+  lockedFrames: Set<string>;
+  anchoredFrames: Set<string>;
+} {
+  const frames = doc.frames ?? [];
+  const lockedFrames = new Set(frames.filter((f) => f.locked).map((f) => f.id));
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const f of frames) {
+      if (f.parentId && lockedFrames.has(f.parentId) && !lockedFrames.has(f.id)) {
+        lockedFrames.add(f.id);
+        grew = true;
+      }
+    }
+  }
+  const anchoredFrames = new Set(lockedFrames);
+  const byId = new Map(frames.map((f) => [f.id, f]));
+  for (const n of doc.nodes) {
+    if (!n.locked || !n.frameId) continue;
+    for (let cur = byId.get(n.frameId); cur && !anchoredFrames.has(cur.id); cur = cur.parentId ? byId.get(cur.parentId) : undefined) {
+      anchoredFrames.add(cur.id);
+    }
+  }
+  return { frames, lockedFrames, anchoredFrames };
+}
+
+function captureUnlockedFrameNotes(doc: DiagramDocument, unlockedFrames: DiagramFrame[]) {
+  const before = new Map(unlockedFrames.map((f) => [f.id, { x: f.x, y: f.y }]));
+  const sorted = [...unlockedFrames].sort((a, b) => a.width * a.height - b.width * b.height);
+  const tracked = new Map<string, string>();
+  const cards = new Map<string, DiagramDocument['notesCards'][number]>();
+  for (const f of sorted) {
+    for (const c of notesInFrames(doc, new Set([f.id]))) {
+      if (c.variant === 'callout' || tracked.has(c.id)) continue;
+      tracked.set(c.id, f.id);
+      cards.set(c.id, c);
+    }
+  }
+  return () => {
+    const fMap = new Map(unlockedFrames.map((f) => [f.id, f]));
+    for (const [cid, fid] of tracked) {
+      const f = fMap.get(fid);
+      const b = before.get(fid);
+      const c = cards.get(cid);
+      if (!f || !b || !c) continue;
+      c.x += f.x - b.x;
+      c.y += f.y - b.y;
+    }
+  };
+}
+
 export function smartAutoLayout(doc: DiagramDocument, options?: AutoLayoutOptions): SmartLayoutResult {
   if (!doc.nodes.length) return { components: 0, frames: 0, zones: 0 };
   const prevNodes = new Map(doc.nodes.map((n) => [n.id, { x: n.x, y: n.y, w: n.width, h: n.height }]));
   const prevFrames = new Map((doc.frames ?? []).map((f) => [f.id, { x: f.x, y: f.y, w: f.width, h: f.height }]));
   const prevZones = new Map(doc.zones.map((z) => [z.id, { x: z.x, w: z.width }]));
+
+  adoptMissingFrameOwnership(doc);
+  const { frames, lockedFrames, anchoredFrames } = buildFrameLocks(doc);
 
   const direction: LayoutDirection = options?.direction ?? doc.direction ?? 'LR';
   const spacing: LayoutSpacing = options?.spacing ?? 'comfortable';
@@ -770,95 +857,79 @@ export function smartAutoLayout(doc: DiagramDocument, options?: AutoLayoutOption
 
   if (isSel) {
     const selSet = new Set(options!.selectedNodeIds);
-    const sel = doc.nodes.filter((n) => selSet.has(n.id) && !n.locked);
+    const sel = doc.nodes.filter((n) => selSet.has(n.id) && !n.locked && !(n.frameId && lockedFrames.has(n.frameId)));
     if (sel.length < 2) return { components: 0, frames: 0, zones: 0 };
+    const unlocked = frames.filter((f) => !lockedFrames.has(f.id));
+    const syncNotes = unlocked.length ? captureUnlockedFrameNotes(doc, unlocked) : null;
     const [ix0, iy0, ix1, iy1] = boxSpan(sel);
     const initCX = (ix0 + ix1) / 2, initCY = (iy0 + iy1) / 2;
     for (const n of sel) Object.assign(n, placedNodeSize(n, doc.diagramKind));
-    const selActive = new Set(sel.map((n) => n.id));
-    const [internal, extSum] = groupEdges(doc.edges, selActive, byId, direction, 'both');
-    layoutGraph(
-      sel.map((n) => {
-        const ex = extSum.get(n.id);
-        return { k: n.id, w: n.width, h: n.height, d: decl.get(n.id)!, kind: n.kind, ext: ex ? ex[0] / ex[1] : undefined, mv: (x, y) => { n.x = x; n.y = y; } };
-      }),
-      internal, direction, gaps.layer, gaps.node, direction === 'LR' ? [72, 196, 72, 72] : [64, 96, 64, 72],
-      undefined, undefined, false, true,
-    );
-    const [nx0, ny0, nx1, ny1] = boxSpan(sel);
-    const dx = snap(initCX - (nx0 + nx1) / 2), dy = snap(initCY - (ny0 + ny1) / 2);
-    for (const n of sel) { n.x = Math.max(32, n.x + dx); n.y = Math.max(32, n.y + dy); }
-  } else {
-    const frames = doc.frames ?? [];
-    const lockedFrames = new Set(frames.filter((f) => f.locked).map((f) => f.id));
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const f of frames) if (f.parentId && lockedFrames.has(f.parentId) && !lockedFrames.has(f.id)) { lockedFrames.add(f.id); grew = true; }
+    const unlockedSet = new Set(unlocked.map((f) => f.id));
+    const selFrames = new Set(sel.map((n) => n.frameId).filter((fid): fid is string => Boolean(fid && unlockedSet.has(fid))));
+    if (selFrames.size <= 1 && (selFrames.size === 0 || sel.every((n) => n.frameId && selFrames.has(n.frameId)))) {
+      const selActive = new Set(sel.map((n) => n.id));
+      const [internal, extSum] = groupEdges(doc.edges, selActive, byId, direction, 'both');
+      layoutGraph(
+        sel.map((n) => {
+          const ex = extSum.get(n.id);
+          return { k: n.id, w: n.width, h: n.height, d: decl.get(n.id)!, kind: n.kind, ext: ex ? ex[0] / ex[1] : undefined, mv: (x, y) => { n.x = x; n.y = y; } };
+        }),
+        internal, direction, gaps.layer, gaps.node, direction === 'LR' ? [72, 196, 72, 72] : [64, 96, 64, 72],
+        undefined, undefined, false, true,
+      );
+      const [nx0, ny0, nx1, ny1] = boxSpan(sel);
+      const dx = snap(initCX - (nx0 + nx1) / 2), dy = snap(initCY - (ny0 + ny1) / 2);
+      for (const n of sel) { n.x = Math.max(32, n.x + dx); n.y = Math.max(selFrames.size ? 60 : 32, n.y + dy); }
+    } else {
+      const sgMap = new Map<string, LayoutSubgraph>();
+      const sgs: LayoutSubgraph[] = unlocked.map((f) => {
+        const sg: LayoutSubgraph = { id: f.id, title: f.title, nodeIds: [] };
+        sgMap.set(f.id, sg);
+        return sg;
+      });
+      for (const f of unlocked) if (f.parentId && sgMap.has(f.parentId)) sgMap.get(f.id)!.parent = sgMap.get(f.parentId);
+      const nodeSg = new Map<string, LayoutSubgraph | undefined>();
+      for (const n of sel) {
+        const sg = n.frameId ? sgMap.get(n.frameId) : undefined;
+        nodeSg.set(n.id, sg);
+        for (let cur = sg; cur; cur = cur.parent) cur.nodeIds.push(n.id);
+      }
+      layoutSubgraphClusters({ ...doc, nodes: sel }, sgs, nodeSg, {
+        clusterLayer: gaps.cLayer, clusterNode: gaps.cNode, rootLayer: gaps.rLayer, rootNode: gaps.rNode,
+      });
+      const [nx0, ny0, nx1, ny1] = boxSpan(sel);
+      const dx = snap(initCX - (nx0 + nx1) / 2), dy = snap(initCY - (ny0 + ny1) / 2);
+      for (const n of sel) { n.x = Math.max(32, n.x + dx); n.y = Math.max(60, n.y + dy); }
     }
-    const fixedIds = new Set(doc.nodes.filter((n) => n.locked || (n.frameId !== undefined && lockedFrames.has(n.frameId))).map((n) => n.id));
+    if (selFrames.size) refitUnlockedFrames(doc, frames, lockedFrames);
+    syncNotes?.();
+  } else {
+    const fixedIds = new Set(doc.nodes.filter((n) => n.locked || (n.frameId !== undefined && anchoredFrames.has(n.frameId))).map((n) => n.id));
     const movable = doc.nodes.filter((n) => !fixedIds.has(n.id));
     if (!movable.length) return { components: 0, frames: 0, zones: 0 };
 
     doc.direction = direction;
     const fixedRects: Rect[] = [
       ...doc.nodes.filter((n) => fixedIds.has(n.id)),
-      ...frames.filter((f) => lockedFrames.has(f.id)),
+      ...frames.filter((f) => anchoredFrames.has(f.id)),
     ];
 
-    const unlockedFrames = frames.filter((f) => !lockedFrames.has(f.id));
+    const unlockedFrames = frames.filter((f) => !anchoredFrames.has(f.id));
     const unlockedFrameMap = new Map(unlockedFrames.map((f) => [f.id, f]));
+    const syncNotes = unlockedFrames.length ? captureUnlockedFrameNotes(doc, unlockedFrames) : null;
+    const hasZonedMovable = doc.zones.length > 0 && movable.some((n) => doc.zones.some((z) => { const cx = n.x + n.width / 2; return cx >= z.x && cx < z.x + z.width; }));
     const movableInFrames = movable.some((n) => n.frameId && unlockedFrameMap.has(n.frameId));
 
-    if (unlockedFrames.length && movableInFrames) {
-      const sgMap = new Map<string, LayoutSubgraph>();
-      const sgs: LayoutSubgraph[] = unlockedFrames.map((f) => {
-        const sg: LayoutSubgraph = { id: f.id, title: f.title, nodeIds: [] };
-        sgMap.set(f.id, sg);
-        return sg;
-      });
-      for (const f of unlockedFrames) if (f.parentId && sgMap.has(f.parentId)) sgMap.get(f.id)!.parent = sgMap.get(f.parentId);
-      const nodeSg = new Map<string, LayoutSubgraph | undefined>();
+    if (hasZonedMovable) {
+      const nonEmptyZFrames = new Set<string>();
       for (const n of movable) {
-        const sg = n.frameId ? sgMap.get(n.frameId) : undefined;
-        nodeSg.set(n.id, sg);
-        for (let cur = sg; cur; cur = cur.parent) cur.nodeIds.push(n.id);
-      }
-      layoutSubgraphClusters({ ...doc, nodes: movable }, sgs, nodeSg, {
-        clusterLayer: gaps.cLayer, clusterNode: gaps.cNode, rootLayer: gaps.rLayer, rootNode: gaps.rNode,
-      });
-      refitUnlockedFrames(doc, frames, lockedFrames);
-      if (fixedRects.length) {
-        const descIds = (rootId: string) => {
-          const out = new Set([rootId]);
-          for (let ch = true; ch; ) {
-            ch = false;
-            for (const f of unlockedFrames) if (f.parentId && out.has(f.parentId) && !out.has(f.id)) { out.add(f.id); ch = true; }
-          }
-          return out;
-        };
-        const units: { rect: () => Rect; shift: (dx: number, dy: number) => void }[] = [];
-        for (const f of unlockedFrames) {
-          if (f.parentId && unlockedFrameMap.has(f.parentId)) continue;
-          if (!sgMap.get(f.id)!.nodeIds.length) continue;
-          const fIds = descIds(f.id);
-          const fList = unlockedFrames.filter((uf) => fIds.has(uf.id));
-          const mList = movable.filter((n) => n.frameId && fIds.has(n.frameId));
-          units.push({
-            rect: () => ({ x: f.x, y: f.y, width: f.width, height: f.height }),
-            shift: (dx, dy) => {
-              for (const uf of fList) { uf.x += dx; uf.y += dy; }
-              for (const mn of mList) { mn.x += dx; mn.y += dy; }
-            },
-          });
+        for (let cur = n.frameId ? unlockedFrameMap.get(n.frameId) : undefined; cur && !nonEmptyZFrames.has(cur.id); cur = cur.parentId ? unlockedFrameMap.get(cur.parentId) : undefined) {
+          nonEmptyZFrames.add(cur.id);
         }
-        for (const n of movable) {
-          if (n.frameId && unlockedFrameMap.has(n.frameId)) continue;
-          units.push({ rect: () => n, shift: (dx, dy) => { n.x += dx; n.y += dy; } });
-        }
-        resolveLockedOverlaps(units, fixedRects, direction);
       }
-    } else if (doc.zones.length > 0 && movable.some((n) => doc.zones.some((z) => { const cx = n.x + n.width / 2; return cx >= z.x && cx < z.x + z.width; }))) {
+      for (const f of unlockedFrames) {
+        if (!nonEmptyZFrames.has(f.id) && (!f.parentId || anchoredFrames.has(f.parentId))) fixedRects.push(f);
+      }
       const sortedZones = [...doc.zones].sort((a, b) => a.x - b.x);
       const zMembers = sortedZones.map(() => [] as DiagramNode[]);
       const ungrouped: DiagramNode[] = [];
@@ -950,7 +1021,64 @@ export function smartAutoLayout(doc: DiagramDocument, options?: AutoLayoutOption
           fixedRects, direction,
         );
       }
+      if (unlockedFrames.length && movableInFrames) {
+        refitUnlockedFrames(doc, frames, anchoredFrames);
+        syncNotes?.();
+      }
+    } else if (unlockedFrames.length && movableInFrames) {
+      const sgMap = new Map<string, LayoutSubgraph>();
+      const sgs: LayoutSubgraph[] = unlockedFrames.map((f) => {
+        const sg: LayoutSubgraph = { id: f.id, title: f.title, nodeIds: [] };
+        sgMap.set(f.id, sg);
+        return sg;
+      });
+      for (const f of unlockedFrames) if (f.parentId && sgMap.has(f.parentId)) sgMap.get(f.id)!.parent = sgMap.get(f.parentId);
+      const nodeSg = new Map<string, LayoutSubgraph | undefined>();
+      for (const n of movable) {
+        const sg = n.frameId ? sgMap.get(n.frameId) : undefined;
+        nodeSg.set(n.id, sg);
+        for (let cur = sg; cur; cur = cur.parent) cur.nodeIds.push(n.id);
+      }
+      for (const f of unlockedFrames) {
+        if (!sgMap.get(f.id)!.nodeIds.length && (!f.parentId || anchoredFrames.has(f.parentId))) fixedRects.push(f);
+      }
+      layoutSubgraphClusters({ ...doc, nodes: movable }, sgs, nodeSg, {
+        clusterLayer: gaps.cLayer, clusterNode: gaps.cNode, rootLayer: gaps.rLayer, rootNode: gaps.rNode,
+      });
+      refitUnlockedFrames(doc, frames, anchoredFrames);
+      if (fixedRects.length) {
+        const descIds = (rootId: string) => {
+          const out = new Set([rootId]);
+          for (let ch = true; ch; ) {
+            ch = false;
+            for (const f of unlockedFrames) if (f.parentId && out.has(f.parentId) && !out.has(f.id)) { out.add(f.id); ch = true; }
+          }
+          return out;
+        };
+        const units: { rect: () => Rect; shift: (dx: number, dy: number) => void }[] = [];
+        for (const f of unlockedFrames) {
+          if (f.parentId && unlockedFrameMap.has(f.parentId)) continue;
+          if (!sgMap.get(f.id)!.nodeIds.length) continue;
+          const fIds = descIds(f.id);
+          const fList = unlockedFrames.filter((uf) => fIds.has(uf.id));
+          const mList = movable.filter((n) => n.frameId && fIds.has(n.frameId));
+          units.push({
+            rect: () => ({ x: f.x, y: f.y, width: f.width, height: f.height }),
+            shift: (dx, dy) => {
+              for (const uf of fList) { uf.x += dx; uf.y += dy; }
+              for (const mn of mList) { mn.x += dx; mn.y += dy; }
+            },
+          });
+        }
+        for (const n of movable) {
+          if (n.frameId && unlockedFrameMap.has(n.frameId)) continue;
+          units.push({ rect: () => n, shift: (dx, dy) => { n.x += dx; n.y += dy; } });
+        }
+        resolveLockedOverlaps(units, fixedRects, direction);
+      }
+      syncNotes?.();
     } else {
+      fixedRects.push(...unlockedFrames);
       for (const n of movable) Object.assign(n, placedNodeSize(n, doc.diagramKind));
       const mSet = new Set(movable.map((n) => n.id));
       const [internal, extSum] = fixedRects.length

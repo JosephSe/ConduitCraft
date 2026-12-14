@@ -113,3 +113,46 @@ test('auto-layout preserves frames imported from Mermaid subgraphs and keeps mem
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => positions(page)).toEqual(before);
 });
+
+test('smart auto-layout and ELK layered layout both refit user-grouped frames', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+
+  await runPaletteCommand(page, 'Add Service / API Stencil');
+  await runPaletteCommand(page, 'Add Service / API Stencil');
+  await expect(page.locator('.arch-node')).toHaveCount(2);
+
+  await page.keyboard.press('ControlOrMeta+a');
+  await runPaletteCommand(page, 'Group into Frame');
+  await expect(page.locator('.frame-box')).toHaveCount(1);
+
+  const checkFrameEnclosesAll = async () => {
+    await expect
+      .poll(async () => {
+        const geom = await page.evaluate(() => {
+          const f = document.querySelector<HTMLElement>('.frame-box')!.getBoundingClientRect();
+          const ns = [...document.querySelectorAll<HTMLElement>('.arch-node')].map((el) => el.getBoundingClientRect());
+          return {
+            frame: { l: f.left, r: f.right, t: f.top, b: f.bottom },
+            nodes: ns.map((n) => ({ l: n.left, r: n.right, t: n.top, b: n.bottom })),
+          };
+        });
+        return geom.nodes.every(
+          (n) =>
+            geom.frame.l <= n.l + 1 &&
+            geom.frame.r >= n.r - 1 &&
+            geom.frame.t <= n.t + 1 &&
+            geom.frame.b >= n.b - 1,
+        );
+      })
+      .toBe(true);
+  };
+
+  await runPaletteCommand(page, 'Auto-Layout Architecture');
+  await expect(page.locator('.toast-item', { hasText: 'Applied auto-layout' })).toBeVisible();
+  await checkFrameEnclosesAll();
+
+  await runPaletteCommand(page, 'Layered (ELK)');
+  await expect(page.locator('.toast-item', { hasText: 'in layers' })).toBeVisible();
+  await checkFrameEnclosesAll();
+});
