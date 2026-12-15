@@ -13,6 +13,7 @@ import {
   type FlowPiece,
 } from './flowBranch';
 import { expandStageToFit } from './layout';
+import { flowchartNodeSize } from './diagramKind';
 
 export const QUICK_BUILD_MAX_NODES = 24;
 export const QUICK_BUILD_MAX_WIRES = 40;
@@ -330,6 +331,11 @@ export function applyBuild(
     const node = createNodeFromStencil(planned.stencilId, 0, 0, doc.nodes.length);
     const stencil = findStencil(planned.stencilId);
     node.title = planned.title;
+    if (flow) {
+      const fitted = flowchartNodeSize(node.shape, node.title);
+      node.width = fitted.width;
+      node.height = fitted.height;
+    }
     if (planned.accent) node.accent = planned.accent;
     if (stencil) {
       node.summary = `${planned.title} (${stencil.defaultSubtitle}) processes data within the architecture flow.`;

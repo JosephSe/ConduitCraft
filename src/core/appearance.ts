@@ -21,7 +21,7 @@ export function setAccent(nodes: DiagramNode[], tone: StreamTone): boolean {
 
 /** The size a component has for its kind and shape; a component keeps its centre when it changes size. */
 function resize(node: DiagramNode, diagramKind?: DiagramKind): void {
-  const frame = diagramKind === 'flowchart' ? flowchartNodeSize(node.shape) : nodeShapeFrame(getNodeDimensions(node.kind), node.shape);
+  const frame = diagramKind === 'flowchart' ? flowchartNodeSize(node.shape, node.title) : nodeShapeFrame(getNodeDimensions(node.kind), node.shape);
   node.x = Math.round(node.x + (node.width - frame.width) / 2);
   node.y = Math.round(node.y + (node.height - frame.height) / 2);
   node.width = frame.width;

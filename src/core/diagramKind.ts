@@ -3,6 +3,7 @@
  * Pure and DOM-free. Does not import layout, so layout can call `flowchartNodeSize` without a cycle.
  */
 import type { DiagramKind, NodeShape } from '../types';
+import { fitFlowchartNodeSize } from './flowchartText';
 
 export type { DiagramKind };
 
@@ -23,8 +24,7 @@ export function diagramKindOf(doc: { diagramKind?: DiagramKind } | null | undefi
   return doc?.diagramKind === 'flowchart' ? 'flowchart' : 'architecture';
 }
 
-/** Compact plate size. The diamond box is the wide rhombus; layout must not inflate it. */
-export function flowchartNodeSize(shape: NodeShape | undefined): { width: number; height: number } {
+function baseFlowchartNodeSize(shape: NodeShape | undefined): { width: number; height: number } {
   switch (shape) {
     case 'pill':
     case 'circle':
@@ -41,4 +41,9 @@ export function flowchartNodeSize(shape: NodeShape | undefined): { width: number
     default:
       return { width: 196, height: 72 };
   }
+}
+
+/** Compact plate size. Grows only when a title would crowd or cross the shape outline. */
+export function flowchartNodeSize(shape: NodeShape | undefined, title?: string): { width: number; height: number } {
+  return fitFlowchartNodeSize(shape, baseFlowchartNodeSize(shape), title);
 }

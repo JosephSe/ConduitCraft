@@ -1673,24 +1673,37 @@
     white-space: nowrap;
   }
 
+  [data-diagram-kind="flowchart"] {
+    --cc-flow-title-font: var(--cc-font-sans);
+    --cc-flow-title-size: 14px;
+    --cc-flow-title-weight: 500;
+    --cc-flow-title-line-height: 1.2;
+  }
   [data-diagram-kind="flowchart"] .arch-node .node-select-hit {
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
     text-align: center;
-    padding: 0.15rem 0.7rem;
+    padding: 8px 16px;
   }
   [data-diagram-kind="flowchart"] .arch-node :is(.node-icon, .node-eyebrow, .node-footer, .micro-chip, .node-top, .node-light, .actor-figure) { display: none; }
   [data-diagram-kind="flowchart"] .node-sub:empty { display: none; }
   [data-diagram-kind="flowchart"] .arch-node .node-title {
-    font-family: var(--cc-font-map);
-    font-size: calc(17px * var(--k, 1));
-    font-weight: 600;
-    line-height: 1.15;
+    font-family: var(--cc-flow-title-font, var(--cc-font-sans));
+    font-size: var(--cc-flow-title-size, 14px);
+    font-weight: var(--cc-flow-title-weight, 500);
+    line-height: var(--cc-flow-title-line-height, 1.2);
+    letter-spacing: -0.005em;
     text-align: center;
+    white-space: pre-line;
+    overflow-wrap: break-word;
   }
-  [data-diagram-kind="flowchart"] .arch-node[data-shape="pill"] .node-select-hit { padding-block: 0; }
+  [data-diagram-kind="flowchart"] .arch-node .node-sub {
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.25;
+  }
   [data-diagram-kind="flowchart"] .arch-node[data-shape="card"] .node-select-hit::after {
     content: "";
     position: absolute;

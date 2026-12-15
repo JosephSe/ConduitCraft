@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { MIGRATIONS } from '../src/core/schema.ts';
 import { flowchartNodeSize } from '../src/core/diagramKind.ts';
 import { detectedFlowchartPlate, mermaidLooksLikeFlowchart } from '../src/core/flowchartDetect.ts';
-import { restoreArchitecturePlates } from '../src/core/layout.ts';
+import { placedNodeSize, restoreArchitecturePlates } from '../src/core/layout.ts';
 import { viewOfLevel, writeLevelBack } from '../src/core/levels.ts';
 import { addPage, movePage } from '../src/core/pageOps.ts';
 import { viewOfPage, writePageBack } from '../src/core/pages.ts';
@@ -58,6 +58,8 @@ describe('diagram kind', () => {
     assert.equal(start.kind, 'service');
     assert.equal(start.shape, 'pill');
     assert.equal(start.accent, 'emerald');
+    assert.equal(start.subtitle, '');
+    assert.equal(ask.subtitle, '');
     assert.deepEqual({ width: start.width, height: start.height }, flowchartNodeSize('pill'));
     assert.equal(ask.shape, 'diamond');
     assert.deepEqual({ width: ask.width, height: ask.height }, { width: 196, height: 104 });
@@ -162,5 +164,37 @@ flowchart TD
     const step = detectedFlowchartPlate({ kind: 'service', shape: 'card', title: 'Write database', accent: 'violet' });
     assert.equal(step.shape, 'rounded');
     assert.equal(step.accent, 'violet');
+  });
+
+  it('keeps compact default sizes for short titles and widens long flowchart labels while preserving explicit dimensions', () => {
+    assert.deepEqual(flowchartNodeSize('pill', 'Start'), { width: 156, height: 52 });
+    assert.deepEqual(flowchartNodeSize('rounded', 'Passport Printed'), { width: 196, height: 72 });
+    assert.deepEqual(flowchartNodeSize('diamond', 'Passport about to be printed?'), { width: 196, height: 104 });
+    assert.deepEqual(flowchartNodeSize('diamond', 'All final checks done?'), { width: 196, height: 104 });
+
+    const longPill = flowchartNodeSize('pill', 'Passport Printed, new passport number allocated');
+    assert.ok(longPill.width > 156, `expected long pill width > 156, got ${longPill.width}`);
+    assert.equal(longPill.height, 52);
+
+    const explicit = node('custom', 'pill');
+    explicit.title = 'Passport Printed, new passport number allocated';
+    explicit.width = 300;
+    explicit.height = 80;
+    assert.deepEqual(placedNodeSize(explicit, 'flowchart'), { width: 300, height: 80 });
+
+    const doc = createBlankDocument();
+    doc.diagramKind = 'flowchart';
+    doc.nodes = [explicit];
+    const json = parseBlueprintJson(serializeBlueprintJson(doc));
+    assert.ok(json.ok);
+    assert.equal(json.ok && json.doc.nodes[0].width, 300);
+    assert.equal(json.ok && json.doc.nodes[0].height, 80);
+
+    const withSub = importMermaidOrBlueprint(`flowchart TD
+      a([Start]) --> b["Step<br/>Owner: Ops"]
+      b --> c{Ready?}`);
+    assert.equal(withSub.doc.nodes.find((n) => n.id === 'a')?.subtitle, '');
+    assert.equal(withSub.doc.nodes.find((n) => n.id === 'b')?.subtitle, 'Owner: Ops');
+    assert.equal(withSub.doc.nodes.find((n) => n.id === 'c')?.subtitle, '');
   });
 });

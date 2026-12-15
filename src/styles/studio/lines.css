@@ -159,6 +159,7 @@
 }
 
 #workspace[data-lens="design"] #stage-world[data-lod="high"] #wire-labels-svg .conduit-badge-hit[data-fits="1"],
+#workspace[data-diagram-kind="flowchart"][data-lens="design"] #stage-world:not([data-lod="low"]) #wire-labels-svg .conduit-badge-hit[data-fits="1"],
 #wire-labels-svg .conduit-badge-hit:is(.is-hovered, .is-selected, .is-highlighted),
 body[data-wire-labels="always"] #wire-labels-svg .conduit-badge-hit,
 .workspace[data-style="print"] #wire-labels-svg .conduit-badge-hit {
@@ -197,7 +198,7 @@ body[data-wire-labels="always"] #wire-labels-svg .conduit-badge-hit,
 }
 
 #wire-labels-svg .route-pill-text {
-  font: 500 11px/1 var(--cc-font-ui, sans-serif);
+  font: 500 11px/1 var(--cc-font-sans, sans-serif);
   fill: var(--cc-ink);
   pointer-events: none;
 }

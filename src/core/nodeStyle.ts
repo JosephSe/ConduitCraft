@@ -1,5 +1,5 @@
 /** Node outline and custom-icon values shared by the editor, parser, and export. */
-import type { NodeShape } from '../types';
+import type { DiagramKind, NodeShape } from '../types';
 
 export const NODE_SHAPES = ['card', 'rounded', 'pill', 'circle', 'diamond', 'hexagon', 'asymmetric', 'trapezoid', 'bucket'] as const;
 
@@ -268,13 +268,65 @@ export function cylinderPlate(width: number, height: number, bucket = false): Cy
   };
 }
 
+export interface BoxPadding {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+/**
+ * Compact interior padding for flowchart nodes so 14px labels sit inside angled/curved borders
+ * with >= 6px clearance while leaving architecture node padding unchanged.
+ */
+export function flowchartShapePadding(shape: NodeShape | undefined, width: number, height: number): BoxPadding {
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  if (shape === 'diamond') {
+    const py = Math.round(h * 0.22);
+    const px = Math.round(w * 0.24);
+    return { top: py, right: px, bottom: py, left: px };
+  }
+  if (shape === 'pill') {
+    const py = Math.max(7, Math.round(h * 0.14));
+    const px = Math.max(16, Math.round(Math.min(w * 0.12, h * 0.36)));
+    return { top: py, right: px, bottom: py, left: px };
+  }
+  if (shape === 'circle') {
+    const py = Math.round(h * 0.18);
+    const px = Math.round(w * 0.18);
+    return { top: py, right: px, bottom: py, left: px };
+  }
+  if (shape === 'hexagon') {
+    return { top: Math.max(8, Math.round(h * 0.12)), right: Math.round(w * 0.22), bottom: Math.max(8, Math.round(h * 0.12)), left: Math.round(w * 0.22) };
+  }
+  if (shape === 'trapezoid') {
+    return { top: Math.max(10, Math.round(h * 0.16)), right: Math.round(w * 0.18), bottom: Math.max(10, Math.round(h * 0.16)), left: Math.round(w * 0.18) };
+  }
+  if (shape === 'asymmetric') {
+    const py = Math.max(8, Math.round(h * 0.12));
+    return { top: py, right: Math.round(w * 0.16), bottom: py, left: Math.round(w * 0.1) };
+  }
+  if (shape === 'card') {
+    // Subflow cards draw a 4px inset inner border; 11px top/bottom leaves >= 6px clearance.
+    return { top: 11, right: 16, bottom: 11, left: 16 };
+  }
+  return { top: 8, right: 16, bottom: 8, left: 16 };
+}
+
 /** Padding that keeps the label inside the outline. Empty keeps the card padding. */
 export function nodeShapeContentPadding(
   kind: string,
   shape: NodeShape | undefined,
   width: number,
   height: number,
+  diagramKind?: DiagramKind,
 ): string {
+  if (diagramKind === 'flowchart' && kind !== 'actor' && !storeDrawsCylinder(kind, shape) && !queueDrawsPipe(kind, shape)) {
+    const pad = flowchartShapePadding(drawnShape(kind, shape) ?? shape, width, height);
+    if (pad.top === pad.bottom && pad.left === pad.right) return `${pad.top}px ${pad.right}px`;
+    return `${pad.top}px ${pad.right}px ${pad.bottom}px ${pad.left}px`;
+  }
   shape = drawnShape(kind, shape);
   if (storeDrawsCylinder(kind, shape)) {
     const { cy, ry } = cylinderPlate(width, height);
