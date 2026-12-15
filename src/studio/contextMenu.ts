@@ -60,6 +60,7 @@ function isInSelection(target: SelectionTarget): boolean {
   if (target.type === 'node') return sel.ids.includes(target.id);
   if (target.type === 'edge') return (sel.edgeIds ?? []).includes(target.id);
   if (target.type === 'zone') return (sel.zoneIds ?? []).includes(target.id);
+  if (target.type === 'frame') return (sel.frameIds ?? []).includes(target.id);
   if (target.type === 'notes') return (sel.notesIds ?? []).includes(target.id);
   return false;
 }

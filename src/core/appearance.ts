@@ -4,10 +4,20 @@
  * `mutateWithHistory` needs to decide whether to record an undo step.
  */
 import type { ComponentStatus, DiagramEdge, DiagramKind, DiagramNode, NodeKind, NodeShape, QueueOrdering, StreamTone, WireSync } from '../types';
-import { flowchartNodeSize } from './diagramKind';
+import { FLOWCHART_SHAPES, FLOWCHART_SHAPE_LABELS, flowchartNodeSize } from './diagramKind';
 import { normalizeQueue } from './queues';
 import { getNodeDimensions } from './layout';
-import { nodeShapeFrame } from './nodeStyle';
+import { NODE_SHAPES, NODE_SHAPE_LABELS, nodeShapeFrame } from './nodeStyle';
+
+export function defaultShapeFor(diagramKind?: DiagramKind): NodeShape {
+  return diagramKind === 'flowchart' ? 'rounded' : 'card';
+}
+
+export function shapeOptionsFor(diagramKind?: DiagramKind): ReadonlyArray<{ shape: NodeShape; label: string }> {
+  return diagramKind === 'flowchart'
+    ? FLOWCHART_SHAPES.map((shape) => ({ shape, label: FLOWCHART_SHAPE_LABELS[shape] }))
+    : NODE_SHAPES.map((shape) => ({ shape, label: NODE_SHAPE_LABELS[shape] }));
+}
 
 export function setAccent(nodes: DiagramNode[], tone: StreamTone): boolean {
   let changed = false;
@@ -40,9 +50,10 @@ export function setKind(nodes: DiagramNode[], kind: NodeKind, diagramKind?: Diag
 }
 
 export function setShape(nodes: DiagramNode[], shape: NodeShape, diagramKind?: DiagramKind): boolean {
+  const fallback = defaultShapeFor(diagramKind);
   let changed = false;
   for (const n of nodes) {
-    if ((n.shape ?? 'card') === shape) continue;
+    if ((n.shape ?? fallback) === shape) continue;
     if (diagramKind === 'flowchart' || shape !== 'card') n.shape = shape;
     else delete n.shape;
     resize(n, diagramKind);

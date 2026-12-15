@@ -78,6 +78,7 @@ function selectedElements(sel: SelectionTarget): Element[] {
       for (const id of sel.ids) out.push(q(`.arch-node[data-node-id="${CSS.escape(id)}"]`));
       for (const id of sel.zoneIds ?? []) out.push(q(`.zone-banner[data-zone-id="${CSS.escape(id)}"]`));
       for (const id of sel.notesIds ?? []) out.push(q(`.blueprint-spec[data-notes-id="${CSS.escape(id)}"]`));
+      for (const id of sel.frameIds ?? []) out.push(q(`.frame-box[data-frame-id="${CSS.escape(id)}"] .frame-title-bar`));
       break;
   }
   return out.filter((el): el is Element => el !== null);
@@ -105,7 +106,7 @@ function selectionHasNodes(): boolean {
   return sel.type === 'node' || (sel.type === 'multi' && sel.ids.length > 0);
 }
 
-function rebuild(host: HTMLElement, ids: string[], withPickers: boolean): void {
+function rebuild(host: HTMLElement, ids: string[], withPickers: boolean, flowchart: boolean): void {
   closePicker();
   host.replaceChildren();
   for (const id of ids) {
@@ -115,11 +116,17 @@ function rebuild(host: HTMLElement, ids: string[], withPickers: boolean): void {
     host.appendChild(button);
   }
   if (withPickers) {
-    for (const [which, label] of [
-      ['colour', 'Colour'],
-      ['kind', 'Kind'],
-      ['shape', 'Shape'],
-    ] as const) {
+    const pickers = flowchart
+      ? ([
+          ['colour', 'Colour'],
+          ['shape', 'Shape'],
+        ] as const)
+      : ([
+          ['colour', 'Colour'],
+          ['kind', 'Kind'],
+          ['shape', 'Shape'],
+        ] as const);
+    for (const [which, label] of pickers) {
       const button = iconButton(label, which === 'colour' ? 'colour' : which === 'kind' ? 'kind' : 'shape');
       button.dataset.picker = which;
       button.setAttribute('aria-haspopup', 'menu');
@@ -159,9 +166,10 @@ function update(): void {
   }
 
   const withPickers = selectionHasNodes();
-  const key = `${app.selection.type}|${ids.join(',')}|${withPickers}`;
+  const flowchart = app.doc.diagramKind === 'flowchart';
+  const key = `${app.selection.type}|${ids.join(',')}|${withPickers}|${flowchart}`;
   if (key !== builtFor) {
-    rebuild(host, ids, withPickers);
+    rebuild(host, ids, withPickers, flowchart);
     builtFor = key;
   }
 

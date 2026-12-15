@@ -768,6 +768,7 @@ export function getPaletteCommands(deps: PaletteDeps): PaletteCommand[] {
           nodes: app.doc.nodes.map((n) => n.id),
           zones: app.doc.zones.map((z) => z.id),
           notes: app.doc.notesCards.map((c) => c.id),
+          frames: (app.doc.frames ?? []).map((f) => f.id),
         });
         if (next.type !== 'none') applySelection(next);
       },

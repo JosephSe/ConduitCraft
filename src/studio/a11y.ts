@@ -67,18 +67,19 @@ export function describeSelection(selection: SelectionTarget, doc: DiagramDocume
       return `Selected ${node.title || node.id} (${node.kind || 'component'})${statusDesc}, position ${node.x}, ${node.y}`;
     }
     case 'multi': {
+      const noun = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
       const count = selection.ids.length;
+      const frameCount = selection.frameIds?.length ?? 0;
+      const zoneCount = selection.zoneIds?.length ?? 0;
+      const noteCount = selection.notesIds?.length ?? 0;
       const edgeCount = selection.edgeIds?.length ?? 0;
-      if (count > 0 && edgeCount === 0) {
-        return `Selected ${count} ${count === 1 ? 'component' : 'components'}`;
-      }
-      if (count === 0 && edgeCount > 0) {
-        return `Selected ${edgeCount} ${edgeCount === 1 ? 'wire' : 'wires'}`;
-      }
       const parts: string[] = [];
-      if (count > 0) parts.push(`${count} ${count === 1 ? 'component' : 'components'}`);
-      if (edgeCount > 0) parts.push(`${edgeCount} ${edgeCount === 1 ? 'wire' : 'wires'}`);
-      return `Selected ${parts.join(', ')}`;
+      if (count > 0) parts.push(noun(count, 'component', 'components'));
+      if (frameCount > 0) parts.push(noun(frameCount, 'frame', 'frames'));
+      if (zoneCount > 0) parts.push(noun(zoneCount, 'swimlane', 'swimlanes'));
+      if (noteCount > 0) parts.push(noun(noteCount, 'note', 'notes'));
+      if (edgeCount > 0) parts.push(noun(edgeCount, 'wire', 'wires'));
+      return parts.length > 0 ? `Selected ${parts.join(', ')}` : 'Selection cleared';
     }
     case 'edge': {
       const edge = doc.edges.find((e) => e.id === selection.id);

@@ -12,6 +12,7 @@ import {
   selectionKey,
   selectionOfStage,
   toggleEdgeInSelection,
+  toggleFrameInSelection,
   toggleNodeInSelection,
   toggleNotesInSelection,
   toggleZoneInSelection,
@@ -226,6 +227,32 @@ describe('selection controller', () => {
     sel = toggleNotesInSelection(sel, 'notes-1');
     assert.deepEqual(sel, { type: 'none' });
   });
+
+  it('selects and unselects frames as part of multi-select', () => {
+    let sel: SelectionTarget = { type: 'node', id: 'a' };
+    sel = toggleFrameInSelection(sel, 'f1');
+    assert.deepEqual(sel, { type: 'multi', ids: ['a'], frameIds: ['f1'] });
+    assert.equal(selectionKey(sel), 'multi:a|||f1||');
+
+    sel = toggleFrameInSelection(sel, 'f2');
+    assert.deepEqual(sel, { type: 'multi', ids: ['a'], frameIds: ['f1', 'f2'] });
+
+    sel = toggleNodeInSelection(sel, 'a');
+    assert.deepEqual(sel, { type: 'multi', ids: [], frameIds: ['f1', 'f2'] });
+
+    sel = toggleFrameInSelection(sel, 'f1');
+    assert.deepEqual(sel, { type: 'frame', id: 'f2' });
+
+    sel = toggleFrameInSelection(sel, 'f2');
+    assert.deepEqual(sel, { type: 'none' });
+
+    // Toggling a node onto a single selected frame forms a multi-selection containing both
+    assert.deepEqual(toggleNodeInSelection({ type: 'frame', id: 'f1' }, 'a'), {
+      type: 'multi',
+      ids: ['a'],
+      frameIds: ['f1'],
+    });
+  });
 });
 
 describe('marqueeHitsInDoc & selectionFromMarquee', () => {
@@ -283,12 +310,29 @@ describe('marqueeHitsInDoc & selectionFromMarquee', () => {
     assert.deepEqual(selectionFromMarquee(bannerHit, false, { type: 'none' }), { type: 'zone', id: 'z1' });
   });
 
-  it('selects an enclosed frame only when no nodes, notes, or zones are hit', () => {
-    const withNodesInside = marqueeHitsInDoc(doc, { x1: 50, y1: 60, x2: 500, y2: 350 });
-    assert.equal(withNodesInside.frameId, undefined);
+  it('includes an enclosed frame or title-bar hit alongside inner items, and skips interior-only drags', () => {
+    // Enclosing frame f1 hits both f1 and its inner nodes/notes
+    const enclosing = marqueeHitsInDoc(doc, { x1: 50, y1: 60, x2: 500, y2: 350 });
+    assert.deepEqual(enclosing.frames, ['f1']);
+    assert.deepEqual(selectionFromMarquee(enclosing, false, { type: 'none' }), {
+      type: 'multi',
+      ids: ['n1', 'n2'],
+      notesIds: ['note1', 'text1', 'call1'],
+      frameIds: ['f1'],
+    });
 
+    // Dragging inside the frame interior around n1 hits only n1, not f1
+    const interior = marqueeHitsInDoc(doc, { x1: 95, y1: 95, x2: 230, y2: 190 });
+    assert.deepEqual(interior.nodes, ['n1']);
+    assert.deepEqual(interior.frames, []);
+
+    // Dragging across the frame title bar hits f1
+    const titleHit = marqueeHitsInDoc(doc, { x1: 70, y1: 55, x2: 110, y2: 75 });
+    assert.deepEqual(titleHit.frames, ['f1']);
+
+    // Enclosing an empty frame alone collapses to a single frame selection
     const emptyFrame = marqueeHitsInDoc(doc, { x1: 750, y1: 70, x2: 950, y2: 230 });
-    assert.equal(emptyFrame.frameId, 'f2');
+    assert.deepEqual(emptyFrame.frames, ['f2']);
     assert.deepEqual(selectionFromMarquee(emptyFrame, false, { type: 'none' }), { type: 'frame', id: 'f2' });
   });
 
@@ -305,8 +349,12 @@ describe('marqueeHitsInDoc & selectionFromMarquee', () => {
     const empty = marqueeHitsInDoc(doc, { x1: 0, y1: 0, x2: 20, y2: 20 });
     assert.deepEqual(selectionFromMarquee(empty, true, initial), initial);
 
-    // Additive selection replaces a single-frame selection cleanly
+    // Additive selection keeps a selected frame and adds the dragged node
     const hitN3 = marqueeHitsInDoc(doc, { x1: 590, y1: 390, x2: 650, y2: 430 });
-    assert.deepEqual(selectionFromMarquee(hitN3, true, { type: 'frame', id: 'f1' }), { type: 'node', id: 'n3' });
+    assert.deepEqual(selectionFromMarquee(hitN3, true, { type: 'frame', id: 'f1' }), {
+      type: 'multi',
+      ids: ['n3'],
+      frameIds: ['f1'],
+    });
   });
 });

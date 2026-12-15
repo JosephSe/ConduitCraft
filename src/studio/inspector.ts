@@ -51,6 +51,7 @@ import {
   getActiveEdgeIdsInSelection,
   includeAllEdgesInSelection,
   toggleEdgeInSelection,
+  toggleFrameInSelection,
   toggleNodeInSelection,
   toggleNotesInSelection,
   toggleZoneInSelection,
@@ -2265,9 +2266,17 @@ export function renderPropertyEditor(): void {
     const selectedNodes = app.doc.nodes.filter((n) => sel.ids.includes(n.id));
     const zoneCount = sel.zoneIds?.length ?? 0;
     const notesCount = sel.notesIds?.length ?? 0;
+    const frameCount = sel.frameIds?.length ?? 0;
     const edgeCount = sel.edgeIds?.length ?? 0;
     const excludedCount = sel.excludedEdgeIds?.length ?? 0;
-    if (selectedNodes.length <= 1 && zoneCount === 0 && notesCount === 0 && edgeCount === 0 && excludedCount === 0) {
+    if (
+      selectedNodes.length <= 1 &&
+      zoneCount === 0 &&
+      notesCount === 0 &&
+      frameCount === 0 &&
+      edgeCount === 0 &&
+      excludedCount === 0
+    ) {
       setSelection(selectedNodes.length === 1 ? { type: 'node', id: selectedNodes[0].id } : { type: 'none' });
       return;
     }
@@ -2278,6 +2287,7 @@ export function renderPropertyEditor(): void {
 
     const counts = [
       selectedNodes.length > 0 ? `${selectedNodes.length} ${selectedNodes.length === 1 ? 'component' : 'components'}` : '',
+      frameCount > 0 ? `${frameCount} ${frameCount === 1 ? 'frame' : 'frames'}` : '',
       activeEdges.length > 0 ? `${activeEdges.length} ${activeEdges.length === 1 ? 'wire' : 'wires'}` : '',
       zoneCount > 0 ? `${zoneCount} ${zoneCount === 1 ? 'swimlane' : 'swimlanes'}` : '',
       notesCount > 0 ? `${notesCount} ${notesCount === 1 ? 'note' : 'notes'}` : '',
@@ -2345,25 +2355,33 @@ export function renderPropertyEditor(): void {
     }
     membersSection.appendChild(actionsBar);
 
-    if (selectedNodes.length > 0) {
-      const nodesHeading = document.createElement('div');
-      nodesHeading.className = 'field-label selection-subheading';
-      nodesHeading.textContent = `Components (${selectedNodes.length})`;
-      membersSection.appendChild(nodesHeading);
+    const appendChips = <T>(
+      headingText: string,
+      items: readonly T[],
+      chipClass: string,
+      describe: (item: T) => { label: string; title: string; ariaLabel: string; tone?: string },
+      onRemove: (item: T) => void,
+    ) => {
+      if (items.length === 0) return;
+      const heading = document.createElement('div');
+      heading.className = 'field-label selection-subheading';
+      heading.textContent = headingText;
+      membersSection.appendChild(heading);
 
       const chipsWrap = document.createElement('div');
       chipsWrap.className = 'selection-member-chips';
-      for (const node of selectedNodes) {
+      for (const item of items) {
+        const meta = describe(item);
         const chip = document.createElement('button');
         chip.type = 'button';
-        chip.className = 'selection-member-chip node-chip';
-        chip.dataset.tone = node.accent;
-        chip.title = `Click to unselect ${node.title || node.id}`;
-        chip.setAttribute('aria-label', `Unselect component ${node.title || node.id}`);
+        chip.className = `selection-member-chip ${chipClass}`;
+        if (meta.tone) chip.dataset.tone = meta.tone;
+        chip.title = meta.title;
+        chip.setAttribute('aria-label', meta.ariaLabel);
 
         const nameSpan = document.createElement('span');
         nameSpan.className = 'chip-title';
-        nameSpan.textContent = node.title || node.id;
+        nameSpan.textContent = meta.label;
 
         const removeIcon = document.createElement('span');
         removeIcon.className = 'chip-remove';
@@ -2373,87 +2391,71 @@ export function renderPropertyEditor(): void {
         chip.append(nameSpan, removeIcon);
         chip.addEventListener('click', (e) => {
           e.stopPropagation();
-          const nextSel = toggleNodeInSelection(app.selection, node.id);
-          applySelection(nextSel);
+          onRemove(item);
         });
         chipsWrap.appendChild(chip);
       }
       membersSection.appendChild(chipsWrap);
-    }
+    };
+
+    appendChips(
+      `Components (${selectedNodes.length})`,
+      selectedNodes,
+      'node-chip',
+      (node) => ({
+        label: node.title || node.id,
+        title: `Click to unselect ${node.title || node.id}`,
+        ariaLabel: `Unselect component ${node.title || node.id}`,
+        tone: node.accent,
+      }),
+      (node) => applySelection(toggleNodeInSelection(app.selection, node.id)),
+    );
+
+    const selectedFrames = (app.doc.frames ?? []).filter((f) => (sel.frameIds ?? []).includes(f.id));
+    appendChips(
+      `Frames (${selectedFrames.length})`,
+      selectedFrames,
+      'frame-chip',
+      (frame) => ({
+        label: frame.title || frame.id,
+        title: `Click to unselect frame ${frame.title || frame.id}`,
+        ariaLabel: `Unselect frame ${frame.title || frame.id}`,
+        tone: frame.tone,
+      }),
+      (frame) => applySelection(toggleFrameInSelection(app.selection, frame.id)),
+    );
 
     const selectedZones = app.doc.zones.filter((z) => (sel.zoneIds ?? []).includes(z.id));
-    if (selectedZones.length > 0) {
-      const zonesHeading = document.createElement('div');
-      zonesHeading.className = 'field-label selection-subheading';
-      zonesHeading.textContent = `Swimlane Stages (${selectedZones.length})`;
-      membersSection.appendChild(zonesHeading);
-
-      const chipsWrap = document.createElement('div');
-      chipsWrap.className = 'selection-member-chips';
-      for (const zone of selectedZones) {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'selection-member-chip zone-chip';
+    appendChips(
+      `Swimlane Stages (${selectedZones.length})`,
+      selectedZones,
+      'zone-chip',
+      (zone) => {
         const label = `Stage ${zone.number}: ${zone.title || zone.id}`;
-        chip.title = `Click to unselect swimlane ${label}`;
-        chip.setAttribute('aria-label', `Unselect swimlane ${label}`);
-
-        const nameSpan = document.createElement('span');
-        nameSpan.className = 'chip-title';
-        nameSpan.textContent = label;
-
-        const removeIcon = document.createElement('span');
-        removeIcon.className = 'chip-remove';
-        removeIcon.appendChild(createUiIconSvg('close', 12));
-        removeIcon.setAttribute('aria-hidden', 'true');
-
-        chip.append(nameSpan, removeIcon);
-        chip.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const nextSel = toggleZoneInSelection(app.selection, zone.id);
-          applySelection(nextSel);
-        });
-        chipsWrap.appendChild(chip);
-      }
-      membersSection.appendChild(chipsWrap);
-    }
+        return {
+          label,
+          title: `Click to unselect swimlane ${label}`,
+          ariaLabel: `Unselect swimlane ${label}`,
+        };
+      },
+      (zone) => applySelection(toggleZoneInSelection(app.selection, zone.id)),
+    );
 
     const selectedNotes = app.doc.notesCards.filter((c) => (sel.notesIds ?? []).includes(c.id));
-    if (selectedNotes.length > 0) {
-      const notesHeading = document.createElement('div');
-      notesHeading.className = 'field-label selection-subheading';
-      notesHeading.textContent = `Notes (${selectedNotes.length})`;
-      membersSection.appendChild(notesHeading);
-
-      const chipsWrap = document.createElement('div');
-      chipsWrap.className = 'selection-member-chips';
-      for (const card of selectedNotes) {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'selection-member-chip notes-chip';
+    appendChips(
+      `Notes (${selectedNotes.length})`,
+      selectedNotes,
+      'notes-chip',
+      (card) => {
         const label = card.title || card.code || card.id;
-        chip.title = `Click to unselect note ${label}`;
-        chip.setAttribute('aria-label', `Unselect note ${label}`);
-
-        const nameSpan = document.createElement('span');
-        nameSpan.className = 'chip-title';
-        nameSpan.textContent = label;
-
-        const removeIcon = document.createElement('span');
-        removeIcon.className = 'chip-remove';
-        removeIcon.appendChild(createUiIconSvg('close', 12));
-        removeIcon.setAttribute('aria-hidden', 'true');
-
-        chip.append(nameSpan, removeIcon);
-        chip.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const nextSel = toggleNotesInSelection(app.selection, card.id);
-          applySelection(nextSel);
-        });
-        chipsWrap.appendChild(chip);
-      }
-      membersSection.appendChild(chipsWrap);
-    }
+        return {
+          label,
+          title: `Click to unselect note ${label}`,
+          ariaLabel: `Unselect note ${label}`,
+        };
+      },
+      (card) => applySelection(toggleNotesInSelection(app.selection, card.id)),
+    );
 
     if (activeEdges.length > 0) {
       const edgesHeading = document.createElement('div');

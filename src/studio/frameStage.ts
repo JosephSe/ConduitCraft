@@ -26,8 +26,9 @@ import { makeTextInput, makeToneField, renderPropertyEditor } from './inspector'
 import { scheduleMinimapPaint } from './minimap';
 import { setPointerTool } from './pointerTool';
 import { reconcileKeyed } from './reconcile';
-import { applySelection, renderAll, renderNodes, renderNotesCards, renderWiresOnly } from './render';
-import { app, beginHistoryGesture, endHistoryGesture, performUndo, pushHistory, pushHistoryNudge, screenToWorld, setSelection } from './state';
+import { applySelection, renderAll, renderNodes, renderNotesCards, renderWiresOnly, renderZones } from './render';
+import { toggleSelectedFrame } from './keyedStage';
+import { app, beginHistoryGesture, endHistoryGesture, isSelectedFrame, performUndo, pushHistory, pushHistoryNudge, screenToWorld, setSelection } from './state';
 
 const area = (f: DiagramFrame) => f.width * f.height;
 const snap = (v: number) => (app.snapToGrid ? Math.round(v / 16) * 16 : Math.round(v));
@@ -63,7 +64,7 @@ function paintFrame(box: HTMLElement, frame: DiagramFrame): void {
   box.style.setProperty('--fh', String(frame.height));
   box.dataset.tone = frame.tone;
   box.classList.toggle('is-locked', Boolean(frame.locked));
-  box.classList.toggle('is-selected', app.selection.type === 'frame' && app.selection.id === frame.id);
+  box.classList.toggle('is-selected', isSelectedFrame(frame.id));
   box.setAttribute('aria-label', `Frame ${frame.title}`);
   const bar = box.querySelector('.frame-title-bar');
   if (bar && bar.textContent !== frame.title) bar.textContent = frame.title;
@@ -107,9 +108,10 @@ export function deleteFrame(id: string): void {
 }
 
 /** Repaint the frames, the components they own, the notes and the wires after a gesture changed positions. */
-function repaintAfterChange(): void {
+function repaintAfterChange(includeZones = false): void {
   expandStageToFit(app.doc);
   renderFrames();
+  if (includeZones) renderZones();
   renderNodes();
   renderNotesCards();
   renderWiresOnly();
@@ -173,25 +175,49 @@ function createFrameBox(frame: DiagramFrame): HTMLElement {
   handle.title = 'Drag to resize the frame';
   box.append(bar, handle);
 
-  // --- Move: dragging the title strip carries the frame, the frames inside it and what they own.
+  // --- Move: dragging the title strip carries the frame, the frames inside it and what they own (plus any multi-selection).
   let start: { x: number; y: number } | null = null;
   let origins = new Map<string, [number, number]>();
   let moved = false;
+  let draggedInMulti = false;
+  let draggedZones = false;
+
+  const isToggleFrameEvent = (e: MouseEvent | PointerEvent) =>
+    e.shiftKey || e.metaKey || e.ctrlKey || (app.selectionUnselectMode && isSelectedFrame(frame.id));
 
   bar.addEventListener('pointerdown', (e) => {
     if (app.workspaceMode !== 'design' || e.button !== 0) return;
     const current = liveFrame(frame.id);
     if (!current) return;
     e.stopPropagation();
-    applySelection({ type: 'frame', id: current.id }, { refreshIfUnchanged: true });
+    if (isToggleFrameEvent(e)) {
+      toggleSelectedFrame(current.id);
+      return;
+    }
+    const inMulti = app.selection.type === 'multi' && (app.selection.frameIds ?? []).includes(current.id);
+    if (!inMulti) applySelection({ type: 'frame', id: current.id }, { refreshIfUnchanged: true });
     if (current.locked) return;
-    const ids = frameAndDescendantIds(app.doc.frames ?? [], current.id);
+
+    const frameIds = new Set<string>();
+    const seedFrames = inMulti ? (app.selection.type === 'multi' ? (app.selection.frameIds ?? []) : []) : [current.id];
+    for (const fid of seedFrames) {
+      for (const id of frameAndDescendantIds(app.doc.frames ?? [], fid)) frameIds.add(id);
+    }
+    const nodeIds = new Set<string>(inMulti && app.selection.type === 'multi' ? app.selection.ids : []);
+    for (const n of app.doc.nodes) if (n.frameId && frameIds.has(n.frameId)) nodeIds.add(n.id);
+    const noteIds = new Set<string>(inMulti && app.selection.type === 'multi' ? (app.selection.notesIds ?? []) : []);
+    for (const c of notesInFrames(app.doc, frameIds)) noteIds.add(c.id);
+    const zoneIds = new Set<string>(inMulti && app.selection.type === 'multi' ? (app.selection.zoneIds ?? []) : []);
+
     origins = new Map();
-    for (const f of app.doc.frames ?? []) if (ids.has(f.id)) origins.set(`f:${f.id}`, [f.x, f.y]);
-    for (const n of app.doc.nodes) if (n.frameId && ids.has(n.frameId)) origins.set(`n:${n.id}`, [n.x, n.y]);
-    for (const c of notesInFrames(app.doc, ids)) origins.set(`c:${c.id}`, [c.x, c.y]);
+    for (const f of app.doc.frames ?? []) if (frameIds.has(f.id)) origins.set(`f:${f.id}`, [f.x, f.y]);
+    for (const n of app.doc.nodes) if (nodeIds.has(n.id)) origins.set(`n:${n.id}`, [n.x, n.y]);
+    for (const c of app.doc.notesCards) if (noteIds.has(c.id)) origins.set(`c:${c.id}`, [c.x, c.y]);
+    for (const z of app.doc.zones) if (zoneIds.has(z.id)) origins.set(`z:${z.id}`, [z.x, 16]);
     start = { x: e.clientX, y: e.clientY };
     moved = false;
+    draggedInMulti = inMulti;
+    draggedZones = zoneIds.size > 0;
     bar.setPointerCapture(e.pointerId);
   });
   bar.addEventListener('pointermove', (e) => {
@@ -206,26 +232,48 @@ function createFrameBox(frame: DiagramFrame): HTMLElement {
       box.classList.add('dragging');
     }
     if (!moved) return;
-    // Put everything back where the gesture began, then move it by the whole step, so rounding never builds up.
+    let stepX = snap(dx);
+    let stepY = snap(dy);
+    for (const [key, [ox, oy]] of origins) {
+      const minY = key.startsWith('c:') || key.startsWith('z:') ? 16 : 24;
+      stepX = Math.max(stepX, Math.min(0, 16 - ox));
+      stepY = Math.max(stepY, Math.min(0, minY - oy));
+    }
     for (const f of app.doc.frames ?? []) {
       const o = origins.get(`f:${f.id}`);
-      if (o) [f.x, f.y] = o;
+      if (o) {
+        f.x = Math.max(16, o[0] + stepX);
+        f.y = Math.max(24, o[1] + stepY);
+      }
     }
     for (const n of app.doc.nodes) {
       const o = origins.get(`n:${n.id}`);
-      if (o) [n.x, n.y] = o;
+      if (o) {
+        n.x = Math.max(16, o[0] + stepX);
+        n.y = Math.max(24, o[1] + stepY);
+      }
     }
     for (const c of app.doc.notesCards) {
       const o = origins.get(`c:${c.id}`);
-      if (o) [c.x, c.y] = o;
+      if (o) {
+        c.x = Math.max(16, o[0] + stepX);
+        c.y = Math.max(16, o[1] + stepY);
+      }
     }
-    moveFrame(app.doc, frame.id, snap(dx), snap(dy));
-    repaintAfterChange();
+    if (draggedZones) {
+      for (const z of app.doc.zones) {
+        const o = origins.get(`z:${z.id}`);
+        if (o) z.x = Math.max(16, o[0] + stepX);
+      }
+    }
+    repaintAfterChange(draggedZones);
   });
   const endMove = () => {
     const didMove = moved;
     start = null;
     moved = false;
+    draggedInMulti = false;
+    draggedZones = false;
     box.classList.remove('dragging');
     if (didMove) {
       // Settle ownership once, where the frame was dropped.
@@ -237,7 +285,12 @@ function createFrameBox(frame: DiagramFrame): HTMLElement {
   };
   bar.addEventListener('pointerup', (e) => {
     e.stopPropagation();
+    const wasMoved = moved;
+    const wasInMulti = draggedInMulti;
     endMove();
+    if (!wasMoved && wasInMulti && !isToggleFrameEvent(e)) {
+      applySelection({ type: 'frame', id: frame.id }, { refreshIfUnchanged: true });
+    }
   });
   bar.addEventListener('lostpointercapture', endMove);
   bar.addEventListener('dblclick', (e) => {

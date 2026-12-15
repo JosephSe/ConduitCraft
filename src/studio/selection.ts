@@ -14,6 +14,7 @@ export function normalizeSelection(selection: SelectionTarget): SelectionTarget 
       ids: [...selection.ids],
       ...(selection.zoneIds?.length ? { zoneIds: [...selection.zoneIds] } : {}),
       ...(selection.notesIds?.length ? { notesIds: [...selection.notesIds] } : {}),
+      ...(selection.frameIds?.length ? { frameIds: [...selection.frameIds] } : {}),
       ...(selection.edgeIds?.length ? { edgeIds: [...selection.edgeIds] } : {}),
       ...(selection.excludedEdgeIds?.length ? { excludedEdgeIds: [...selection.excludedEdgeIds] } : {}),
     };
@@ -27,20 +28,23 @@ export function selectionOfStage(parts: {
   nodes: readonly string[];
   zones: readonly string[];
   notes: readonly string[];
+  frames?: readonly string[];
   edges?: readonly string[];
   excludedEdges?: readonly string[];
 }): SelectionTarget {
   const nodes = [...parts.nodes];
   const zones = [...parts.zones];
   const notes = [...parts.notes];
+  const frames = [...(parts.frames ?? [])];
   const edges = [...(parts.edges ?? [])];
   const excludedEdges = [...(parts.excludedEdges ?? [])];
-  const count = nodes.length + zones.length + notes.length + edges.length;
+  const count = nodes.length + zones.length + notes.length + frames.length + edges.length;
   if (count === 0 && excludedEdges.length === 0) return { type: 'none' };
   if (count === 1 && excludedEdges.length === 0) {
     if (nodes.length === 1) return { type: 'node', id: nodes[0] };
     if (zones.length === 1) return { type: 'zone', id: zones[0] };
     if (notes.length === 1) return { type: 'notes', id: notes[0] };
+    if (frames.length === 1) return { type: 'frame', id: frames[0] };
     return { type: 'edge', id: edges[0] };
   }
   return {
@@ -48,6 +52,7 @@ export function selectionOfStage(parts: {
     ids: nodes,
     ...(zones.length > 0 ? { zoneIds: zones } : {}),
     ...(notes.length > 0 ? { notesIds: notes } : {}),
+    ...(frames.length > 0 ? { frameIds: frames } : {}),
     ...(edges.length > 0 ? { edgeIds: edges } : {}),
     ...(excludedEdges.length > 0 ? { excludedEdgeIds: excludedEdges } : {}),
   };
@@ -60,11 +65,13 @@ export function selectionKey(selection: SelectionTarget): string {
     const nodes = selection.ids.join('\u0000');
     const zones = selection.zoneIds?.join('\u0000') ?? '';
     const notes = selection.notesIds?.join('\u0000') ?? '';
+    const frames = selection.frameIds?.join('\u0000') ?? '';
     const edges = selection.edgeIds?.join('\u0000') ?? '';
     const excluded = selection.excludedEdgeIds?.join('\u0000') ?? '';
-    if (!zones && !notes && !edges && !excluded) return `multi:${nodes}`;
-    if (!edges && !excluded) return `multi:${nodes}|${zones}|${notes}`;
-    return `multi:${nodes}|${zones}|${notes}|${edges}|${excluded}`;
+    if (!zones && !notes && !frames && !edges && !excluded) return `multi:${nodes}`;
+    if (!frames && !edges && !excluded) return `multi:${nodes}|${zones}|${notes}`;
+    if (!frames) return `multi:${nodes}|${zones}|${notes}|${edges}|${excluded}`;
+    return `multi:${nodes}|${zones}|${notes}|${frames}|${edges}|${excluded}`;
   }
   return `${selection.type}:${selection.id}`;
 }
@@ -103,52 +110,35 @@ export function isEdgeActiveInSelection(
   return false;
 }
 
+interface SelectionParts {
+  nodes: string[];
+  zones: string[];
+  notes: string[];
+  frames: string[];
+  edges: string[];
+  excludedEdges: string[];
+}
+
+function partsOf(sel: SelectionTarget): SelectionParts {
+  return {
+    nodes: sel.type === 'node' ? [sel.id] : sel.type === 'multi' ? [...sel.ids] : [],
+    zones: sel.type === 'zone' ? [sel.id] : sel.type === 'multi' ? [...(sel.zoneIds ?? [])] : [],
+    notes: sel.type === 'notes' ? [sel.id] : sel.type === 'multi' ? [...(sel.notesIds ?? [])] : [],
+    frames: sel.type === 'frame' ? [sel.id] : sel.type === 'multi' ? [...(sel.frameIds ?? [])] : [],
+    edges: sel.type === 'edge' ? [sel.id] : sel.type === 'multi' ? [...(sel.edgeIds ?? [])] : [],
+    excludedEdges: sel.type === 'multi' ? [...(sel.excludedEdgeIds ?? [])] : [],
+  };
+}
+
+function toggleId(list: readonly string[], id: string): string[] {
+  return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+}
+
 /** Toggle individual node selection (add if absent, unselect if present). */
 export function toggleNodeInSelection(current: SelectionTarget, nodeId: string): SelectionTarget {
-  // A frame is only ever selected on its own, so toggling anything else replaces it.
-  if (current.type === 'frame') current = { type: 'none' };
-  if (current.type === 'none') {
-    return { type: 'node', id: nodeId };
-  }
-  if (current.type === 'node') {
-    if (current.id === nodeId) return { type: 'none' };
-    return { type: 'multi', ids: [current.id, nodeId] };
-  }
-  if (current.type === 'edge') {
-    return { type: 'multi', ids: [nodeId], edgeIds: [current.id] };
-  }
-  if (current.type === 'zone') {
-    return { type: 'multi', ids: [nodeId], zoneIds: [current.id] };
-  }
-  if (current.type === 'notes') {
-    return { type: 'multi', ids: [nodeId], notesIds: [current.id] };
-  }
-
-  // Multi:
-  const ids = current.ids.includes(nodeId)
-    ? current.ids.filter((id) => id !== nodeId)
-    : [...current.ids, nodeId];
-  const zones = current.zoneIds ?? [];
-  const notes = current.notesIds ?? [];
-  const edges = current.edgeIds ?? [];
-  const excluded = current.excludedEdgeIds ?? [];
-
-  const count = ids.length + zones.length + notes.length + edges.length;
-  if (count === 0 && excluded.length === 0) return { type: 'none' };
-  if (count === 1 && excluded.length === 0) {
-    if (ids.length === 1) return { type: 'node', id: ids[0] };
-    if (edges.length === 1) return { type: 'edge', id: edges[0] };
-    if (zones.length === 1) return { type: 'zone', id: zones[0] };
-    if (notes.length === 1) return { type: 'notes', id: notes[0] };
-  }
-  return {
-    type: 'multi',
-    ids,
-    ...(zones.length > 0 ? { zoneIds: [...zones] } : {}),
-    ...(notes.length > 0 ? { notesIds: [...notes] } : {}),
-    ...(edges.length > 0 ? { edgeIds: [...edges] } : {}),
-    ...(excluded.length > 0 ? { excludedEdgeIds: [...excluded] } : {}),
-  };
+  const parts = partsOf(current);
+  parts.nodes = toggleId(parts.nodes, nodeId);
+  return selectionOfStage(parts);
 }
 
 /** Toggle individual edge/connector selection (unselect if highlighted/present, select if absent). */
@@ -157,82 +147,23 @@ export function toggleEdgeInSelection(
   edgeId: string,
   docEdges: readonly DiagramEdge[],
 ): SelectionTarget {
-  // A frame is only ever selected on its own, so toggling anything else replaces it.
-  if (current.type === 'frame') current = { type: 'none' };
-  if (current.type === 'none') {
-    return { type: 'edge', id: edgeId };
-  }
-  if (current.type === 'edge') {
-    if (current.id === edgeId) return { type: 'none' };
-    return { type: 'multi', ids: [], edgeIds: [current.id, edgeId] };
-  }
-  if (current.type === 'node') {
-    const edge = docEdges.find((e) => e.id === edgeId);
-    const touches = edge ? edge.from === current.id || edge.to === current.id : false;
-    if (touches) {
-      // Touching node: it was highlighted, so unselect/exclude it
-      return { type: 'multi', ids: [current.id], excludedEdgeIds: [edgeId] };
-    }
-    // Independent edge: add it explicitly
-    return { type: 'multi', ids: [current.id], edgeIds: [edgeId] };
-  }
-  if (current.type === 'zone') {
-    return { type: 'multi', ids: [], zoneIds: [current.id], edgeIds: [edgeId] };
-  }
-  if (current.type === 'notes') {
-    return { type: 'multi', ids: [], notesIds: [current.id], edgeIds: [edgeId] };
-  }
-
-  // Multi:
+  const parts = partsOf(current);
   const edge = docEdges.find((e) => e.id === edgeId);
   const touchesSelectedNode = edge
-    ? current.ids.includes(edge.from) || current.ids.includes(edge.to)
+    ? parts.nodes.includes(edge.from) || parts.nodes.includes(edge.to)
     : false;
-  const inEdgeIds = current.edgeIds?.includes(edgeId) ?? false;
-  const inExcluded = current.excludedEdgeIds?.includes(edgeId) ?? false;
-
+  const inEdgeIds = parts.edges.includes(edgeId);
+  const inExcluded = parts.excludedEdges.includes(edgeId);
   const isActive = (touchesSelectedNode || inEdgeIds) && !inExcluded;
 
-  let nextEdgeIds = current.edgeIds ? [...current.edgeIds] : [];
-  let nextExcluded = current.excludedEdgeIds ? [...current.excludedEdgeIds] : [];
-
   if (isActive) {
-    // Unselect this edge
-    if (inEdgeIds) {
-      nextEdgeIds = nextEdgeIds.filter((id) => id !== edgeId);
-    }
-    if (touchesSelectedNode && !inExcluded) {
-      nextExcluded.push(edgeId);
-    }
+    if (inEdgeIds) parts.edges = parts.edges.filter((id) => id !== edgeId);
+    if (touchesSelectedNode && !inExcluded) parts.excludedEdges.push(edgeId);
   } else {
-    // Re-select / include this edge
-    if (inExcluded) {
-      nextExcluded = nextExcluded.filter((id) => id !== edgeId);
-    }
-    if (!touchesSelectedNode && !nextEdgeIds.includes(edgeId)) {
-      nextEdgeIds.push(edgeId);
-    }
+    if (inExcluded) parts.excludedEdges = parts.excludedEdges.filter((id) => id !== edgeId);
+    if (!touchesSelectedNode && !parts.edges.includes(edgeId)) parts.edges.push(edgeId);
   }
-
-  const zones = current.zoneIds ?? [];
-  const notes = current.notesIds ?? [];
-  const ids = current.ids;
-  const count = ids.length + zones.length + notes.length + nextEdgeIds.length;
-  if (count === 0 && nextExcluded.length === 0) return { type: 'none' };
-  if (count === 1 && nextExcluded.length === 0) {
-    if (ids.length === 1) return { type: 'node', id: ids[0] };
-    if (nextEdgeIds.length === 1) return { type: 'edge', id: nextEdgeIds[0] };
-    if (zones.length === 1) return { type: 'zone', id: zones[0] };
-    if (notes.length === 1) return { type: 'notes', id: notes[0] };
-  }
-  return {
-    type: 'multi',
-    ids: [...ids],
-    ...(zones.length > 0 ? { zoneIds: [...zones] } : {}),
-    ...(notes.length > 0 ? { notesIds: [...notes] } : {}),
-    ...(nextEdgeIds.length > 0 ? { edgeIds: nextEdgeIds } : {}),
-    ...(nextExcluded.length > 0 ? { excludedEdgeIds: nextExcluded } : {}),
-  };
+  return selectionOfStage(parts);
 }
 
 /** Exclude all connected edges in the current multi-selection. */
@@ -250,106 +181,30 @@ export function excludeAllEdgesInSelection(
     ids: [...current.ids],
     ...(current.zoneIds?.length ? { zoneIds: [...current.zoneIds] } : {}),
     ...(current.notesIds?.length ? { notesIds: [...current.notesIds] } : {}),
+    ...(current.frameIds?.length ? { frameIds: [...current.frameIds] } : {}),
     ...(nextExcluded.length > 0 ? { excludedEdgeIds: nextExcluded } : {}),
   };
 }
 
 /** Toggle individual swimlane stage selection (add if absent, unselect if present). */
 export function toggleZoneInSelection(current: SelectionTarget, zoneId: string): SelectionTarget {
-  // A frame is only ever selected on its own, so toggling anything else replaces it.
-  if (current.type === 'frame') current = { type: 'none' };
-  if (current.type === 'none') {
-    return { type: 'zone', id: zoneId };
-  }
-  if (current.type === 'zone') {
-    if (current.id === zoneId) return { type: 'none' };
-    return { type: 'multi', ids: [], zoneIds: [current.id, zoneId] };
-  }
-  if (current.type === 'node') {
-    return { type: 'multi', ids: [current.id], zoneIds: [zoneId] };
-  }
-  if (current.type === 'edge') {
-    return { type: 'multi', ids: [], edgeIds: [current.id], zoneIds: [zoneId] };
-  }
-  if (current.type === 'notes') {
-    return { type: 'multi', ids: [], notesIds: [current.id], zoneIds: [zoneId] };
-  }
-
-  // Multi:
-  const currentZones = current.zoneIds ? [...current.zoneIds] : [];
-  const nextZones = currentZones.includes(zoneId)
-    ? currentZones.filter((id) => id !== zoneId)
-    : [...currentZones, zoneId];
-  const ids = current.ids;
-  const notes = current.notesIds ?? [];
-  const edges = current.edgeIds ?? [];
-  const excluded = current.excludedEdgeIds ?? [];
-
-  const total = ids.length + nextZones.length + notes.length + edges.length;
-  if (total === 0 && excluded.length === 0) return { type: 'none' };
-  if (total === 1 && excluded.length === 0) {
-    if (ids.length === 1) return { type: 'node', id: ids[0] };
-    if (nextZones.length === 1) return { type: 'zone', id: nextZones[0] };
-    if (notes.length === 1) return { type: 'notes', id: notes[0] };
-    if (edges.length === 1) return { type: 'edge', id: edges[0] };
-  }
-  return {
-    type: 'multi',
-    ids: [...ids],
-    ...(nextZones.length > 0 ? { zoneIds: nextZones } : {}),
-    ...(notes.length > 0 ? { notesIds: [...notes] } : {}),
-    ...(edges.length > 0 ? { edgeIds: [...edges] } : {}),
-    ...(excluded.length > 0 ? { excludedEdgeIds: [...excluded] } : {}),
-  };
+  const parts = partsOf(current);
+  parts.zones = toggleId(parts.zones, zoneId);
+  return selectionOfStage(parts);
 }
 
 /** Toggle individual notes card selection (add if absent, unselect if present). */
 export function toggleNotesInSelection(current: SelectionTarget, notesId: string): SelectionTarget {
-  // A frame is only ever selected on its own, so toggling anything else replaces it.
-  if (current.type === 'frame') current = { type: 'none' };
-  if (current.type === 'none') {
-    return { type: 'notes', id: notesId };
-  }
-  if (current.type === 'notes') {
-    if (current.id === notesId) return { type: 'none' };
-    return { type: 'multi', ids: [], notesIds: [current.id, notesId] };
-  }
-  if (current.type === 'node') {
-    return { type: 'multi', ids: [current.id], notesIds: [notesId] };
-  }
-  if (current.type === 'edge') {
-    return { type: 'multi', ids: [], edgeIds: [current.id], notesIds: [notesId] };
-  }
-  if (current.type === 'zone') {
-    return { type: 'multi', ids: [], zoneIds: [current.id], notesIds: [notesId] };
-  }
+  const parts = partsOf(current);
+  parts.notes = toggleId(parts.notes, notesId);
+  return selectionOfStage(parts);
+}
 
-  // Multi:
-  const currentNotes = current.notesIds ? [...current.notesIds] : [];
-  const nextNotes = currentNotes.includes(notesId)
-    ? currentNotes.filter((id) => id !== notesId)
-    : [...currentNotes, notesId];
-  const ids = current.ids;
-  const zones = current.zoneIds ?? [];
-  const edges = current.edgeIds ?? [];
-  const excluded = current.excludedEdgeIds ?? [];
-
-  const total = ids.length + zones.length + nextNotes.length + edges.length;
-  if (total === 0 && excluded.length === 0) return { type: 'none' };
-  if (total === 1 && excluded.length === 0) {
-    if (ids.length === 1) return { type: 'node', id: ids[0] };
-    if (zones.length === 1) return { type: 'zone', id: zones[0] };
-    if (nextNotes.length === 1) return { type: 'notes', id: nextNotes[0] };
-    if (edges.length === 1) return { type: 'edge', id: edges[0] };
-  }
-  return {
-    type: 'multi',
-    ids: [...ids],
-    ...(zones.length > 0 ? { zoneIds: [...zones] } : {}),
-    ...(nextNotes.length > 0 ? { notesIds: nextNotes } : {}),
-    ...(edges.length > 0 ? { edgeIds: [...edges] } : {}),
-    ...(excluded.length > 0 ? { excludedEdgeIds: [...excluded] } : {}),
-  };
+/** Toggle individual frame selection (add if absent, unselect if present). */
+export function toggleFrameInSelection(current: SelectionTarget, frameId: string): SelectionTarget {
+  const parts = partsOf(current);
+  parts.frames = toggleId(parts.frames, frameId);
+  return selectionOfStage(parts);
 }
 
 /** Restore/re-include all excluded edges in the current multi-selection. */
@@ -360,6 +215,7 @@ export function includeAllEdgesInSelection(current: SelectionTarget): SelectionT
     ids: [...current.ids],
     ...(current.zoneIds?.length ? { zoneIds: [...current.zoneIds] } : {}),
     ...(current.notesIds?.length ? { notesIds: [...current.notesIds] } : {}),
+    ...(current.frameIds?.length ? { frameIds: [...current.frameIds] } : {}),
     ...(current.edgeIds?.length ? { edgeIds: [...current.edgeIds] } : {}),
   };
 }
@@ -401,12 +257,13 @@ export interface MarqueeHits {
   nodes: string[];
   zones: string[];
   notes: string[];
-  frameId?: string;
+  frames: string[];
 }
 
 export interface MarqueeMeasured {
   notesSize?: (id: string) => { width: number; height: number } | null;
   zoneBannerHeight?: (id: string) => number | null;
+  frameTitleRect?: (id: string) => { x: number; y: number; width: number; height: number } | null;
 }
 
 function rectsIntersect(r: MarqueeRect, x: number, y: number, w: number, h: number): boolean {
@@ -452,17 +309,22 @@ export function marqueeHitsInDoc(
     .filter((z) => rectsIntersect(rect, z.x, 0, z.width, measured?.zoneBannerHeight?.(z.id) ?? 56))
     .map((z) => z.id);
 
-  let frameId: string | undefined;
-  if (nodes.length + notes.length + zones.length === 0) {
-    const enclosed = (doc.frames ?? []).filter(
-      (f) => f.x >= rect.x1 && f.x + f.width <= rect.x2 && f.y >= rect.y1 && f.y + f.height <= rect.y2,
-    );
-    if (enclosed.length > 0) {
-      frameId = enclosed[enclosed.length - 1].id;
-    }
-  }
+  // Match a frame when the marquee encloses it or crosses its title bar, so dragging inside a frame selects only its contents.
+  const frames = (doc.frames ?? [])
+    .filter((f) => {
+      const enclosed = f.x >= rect.x1 && f.x + f.width <= rect.x2 && f.y >= rect.y1 && f.y + f.height <= rect.y2;
+      if (enclosed) return true;
+      const title = measured?.frameTitleRect?.(f.id) ?? {
+        x: f.x + 12,
+        y: f.y - 12,
+        width: Math.min(Math.max(f.width - 24, 24), Math.max(60, (f.title?.length ?? 5) * 7 + 20)),
+        height: 24,
+      };
+      return rectsIntersect(rect, title.x, title.y, title.width, title.height);
+    })
+    .map((f) => f.id);
 
-  return { nodes, zones, notes, ...(frameId ? { frameId } : {}) };
+  return { nodes, zones, notes, frames };
 }
 
 function appendUnique(base: readonly string[], extra: readonly string[]): string[] {
@@ -485,43 +347,15 @@ export function selectionFromMarquee(
   current: SelectionTarget,
 ): SelectionTarget {
   if (!additive) {
-    if (hits.nodes.length + hits.zones.length + hits.notes.length === 0 && hits.frameId) {
-      return { type: 'frame', id: hits.frameId };
-    }
-    return selectionOfStage({ nodes: hits.nodes, zones: hits.zones, notes: hits.notes });
+    return selectionOfStage({ nodes: hits.nodes, zones: hits.zones, notes: hits.notes, frames: hits.frames });
   }
-
-  let baseNodes: string[] = [];
-  let baseZones: string[] = [];
-  let baseNotes: string[] = [];
-  let baseEdges: string[] = [];
-  let baseExcluded: string[] = [];
-
-  if (current.type === 'node') baseNodes = [current.id];
-  else if (current.type === 'zone') baseZones = [current.id];
-  else if (current.type === 'notes') baseNotes = [current.id];
-  else if (current.type === 'edge') baseEdges = [current.id];
-  else if (current.type === 'multi') {
-    baseNodes = [...current.ids];
-    baseZones = [...(current.zoneIds ?? [])];
-    baseNotes = [...(current.notesIds ?? [])];
-    baseEdges = [...(current.edgeIds ?? [])];
-    baseExcluded = [...(current.excludedEdgeIds ?? [])];
-  }
-
-  const nodes = appendUnique(baseNodes, hits.nodes);
-  const zones = appendUnique(baseZones, hits.zones);
-  const notes = appendUnique(baseNotes, hits.notes);
-
-  if (nodes.length + zones.length + notes.length + baseEdges.length === 0 && baseExcluded.length === 0 && hits.frameId) {
-    return { type: 'frame', id: hits.frameId };
-  }
-
+  const base = partsOf(current);
   return selectionOfStage({
-    nodes,
-    zones,
-    notes,
-    edges: baseEdges,
-    excludedEdges: baseExcluded,
+    nodes: appendUnique(base.nodes, hits.nodes),
+    zones: appendUnique(base.zones, hits.zones),
+    notes: appendUnique(base.notes, hits.notes),
+    frames: appendUnique(base.frames, hits.frames),
+    edges: base.edges,
+    excludedEdges: base.excludedEdges,
   });
 }

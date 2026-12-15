@@ -46,3 +46,41 @@ test('Kind and Shape open pickers, and Escape closes one', async ({ page }) => {
   await toolbar.locator('[data-picker="kind"]').click();
   await expect(page.locator('.appearance-popover [role="menuitemradio"]').first()).toBeVisible();
 });
+
+test('Flowchart components show flowchart primitives in Shape, hide Kind, and use flowchart bulk fields', async ({ page }) => {
+  await open(page);
+  await page.locator('#page-add').click();
+  await page.getByRole('menuitem', { name: 'New flowchart page' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-diagram-kind', 'flowchart');
+
+  await page.locator('.dock-fav[data-stencil-id="flow-step"]').click();
+  await page.locator('#canvas-viewport').click({ position: { x: 500, y: 350 } });
+  await page.locator('.dock-fav[data-stencil-id="flow-step"]').click();
+  await page.locator('#canvas-viewport').click({ position: { x: 820, y: 350 } });
+  await expect(page.locator('.arch-node')).toHaveCount(2);
+
+  const first = page.locator('.arch-node').first();
+  await first.locator('.node-select-hit').click();
+  const toolbar = page.locator('.context-toolbar');
+  await expect(toolbar.locator('[data-picker="kind"]')).toHaveCount(0);
+  await expect(toolbar.locator('[data-picker="shape"]')).toBeVisible();
+
+  await toolbar.locator('[data-picker="shape"]').click();
+  const items = page.locator('.appearance-popover [role="menuitemradio"]');
+  await expect(items).toHaveText(['Start / End', 'Step', 'Decision', 'Input / Output', 'Wait / Event', 'Subflow']);
+  await expect(page.getByRole('menuitemradio', { name: 'Step' })).toHaveAttribute('aria-checked', 'true');
+
+  await page.getByRole('menuitemradio', { name: 'Decision' }).click();
+  await expect(page.locator('.appearance-popover')).toHaveCount(0);
+  await expect(first).toHaveAttribute('data-shape', 'diamond');
+
+  await undo(page);
+  await expect(first).toHaveAttribute('data-shape', 'rounded');
+
+  await page.locator('.arch-node .node-select-hit').nth(1).click({ modifiers: ['Shift'] });
+  const bulk = page.locator('.bulk-fields');
+  await expect(bulk.getByLabel('Shape')).toBeVisible();
+  await expect(bulk.getByLabel('Kind')).toHaveCount(0);
+  const options = await bulk.getByLabel('Shape').locator('option').allTextContents();
+  expect(options).toEqual(['Change…', 'Start / End', 'Step', 'Decision', 'Input / Output', 'Wait / Event', 'Subflow']);
+});

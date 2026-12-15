@@ -53,7 +53,8 @@ export function buildActionContext(
         selection.ids.length +
         (selection.edgeIds?.length ?? 0) +
         (selection.zoneIds?.length ?? 0) +
-        (selection.notesIds?.length ?? 0);
+        (selection.notesIds?.length ?? 0) +
+        (selection.frameIds?.length ?? 0);
       if (count === 0) kind = 'none';
       break;
   }

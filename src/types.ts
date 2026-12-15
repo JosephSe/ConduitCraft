@@ -465,6 +465,7 @@ export type SelectionTarget =
       ids: string[];
       zoneIds?: string[];
       notesIds?: string[];
+      frameIds?: string[];
       edgeIds?: string[];
       excludedEdgeIds?: string[];
     }

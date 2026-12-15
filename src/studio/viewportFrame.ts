@@ -200,6 +200,10 @@ export function selectionWorldBounds(doc: DiagramDocument, selection: SelectionT
       const card = doc.notesCards.find((candidate) => candidate.id === id);
       if (card) rects.push(notesRect(card));
     }
+    for (const id of selection.frameIds ?? []) {
+      const frame = doc.frames?.find((candidate) => candidate.id === id);
+      if (frame) rects.push({ x: frame.x, y: frame.y, width: frame.width, height: frame.height });
+    }
     for (const id of selection.edgeIds ?? []) {
       const edge = doc.edges.find((candidate) => candidate.id === id);
       if (edge) {
@@ -219,6 +223,10 @@ export function selectionWorldBounds(doc: DiagramDocument, selection: SelectionT
   if (selection.type === 'zone') {
     const zone = doc.zones.find((candidate) => candidate.id === selection.id);
     return zone ? zoneWorldBounds(zone, doc.stageHeight, doc.nodes) : null;
+  }
+  if (selection.type === 'frame') {
+    const frame = doc.frames?.find((candidate) => candidate.id === selection.id);
+    return frame ? { x: frame.x, y: frame.y, width: frame.width, height: frame.height } : null;
   }
   if (selection.type === 'edge') {
     const edge = doc.edges.find((candidate) => candidate.id === selection.id);

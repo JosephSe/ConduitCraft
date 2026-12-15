@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { setAccent, setKind, setShape } from '../src/core/appearance.ts';
+import { defaultShapeFor, setAccent, setKind, setShape, shapeOptionsFor } from '../src/core/appearance.ts';
+import { FLOWCHART_SHAPES, FLOWCHART_SHAPE_LABELS, flowchartNodeSize } from '../src/core/diagramKind.ts';
+import { NODE_SHAPES, NODE_SHAPE_LABELS } from '../src/core/nodeStyle.ts';
 import { createNodeFromStencil } from '../src/templates/presets.ts';
 
 const make = (n: number) => [0, 1, 2].map((i) => createNodeFromStencil('service', 100 + i * 300, 100, n + i));
@@ -35,5 +37,39 @@ describe('appearance changes on several components', () => {
 
   it('handles an empty selection', () => {
     assert.equal(setAccent([], 'blue'), false);
+  });
+
+  it('offers flowchart primitives on flowchart pages and architecture shapes otherwise', () => {
+    assert.equal(defaultShapeFor('flowchart'), 'rounded');
+    assert.equal(defaultShapeFor('architecture'), 'card');
+    assert.equal(defaultShapeFor(undefined), 'card');
+
+    const flow = shapeOptionsFor('flowchart');
+    assert.deepEqual(
+      flow,
+      FLOWCHART_SHAPES.map((shape) => ({ shape, label: FLOWCHART_SHAPE_LABELS[shape] })),
+    );
+    assert.deepEqual(
+      flow.map((o) => o.label),
+      ['Start / End', 'Step', 'Decision', 'Input / Output', 'Wait / Event', 'Subflow'],
+    );
+    assert.equal(flow.some((o) => o.shape === 'circle' || o.shape === 'asymmetric' || o.shape === 'bucket'), false);
+
+    const arch = NODE_SHAPES.map((shape) => ({ shape, label: NODE_SHAPE_LABELS[shape] }));
+    assert.deepEqual(shapeOptionsFor('architecture'), arch);
+    assert.deepEqual(shapeOptionsFor(undefined), arch);
+  });
+
+  it('uses rounded as the flowchart default when setting shapes', () => {
+    const [n] = make(9);
+    delete n.shape;
+    assert.equal(setShape([n], 'rounded', 'flowchart'), false);
+    assert.equal(setShape([n], 'card', 'flowchart'), true);
+    assert.equal(n.shape, 'card');
+    assert.deepEqual({ width: n.width, height: n.height }, flowchartNodeSize('card'));
+
+    assert.equal(setShape([n], 'diamond', 'flowchart'), true);
+    assert.equal(n.shape, 'diamond');
+    assert.deepEqual({ width: n.width, height: n.height }, flowchartNodeSize('diamond'));
   });
 });

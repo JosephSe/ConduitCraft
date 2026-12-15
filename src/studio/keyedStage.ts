@@ -3,6 +3,7 @@ import type { DiagramNode, DiagramNotesCard, DiagramZone, PortSide, RoutedDiagra
 import { getNotesItemIconMeta } from '../types';
 import { NOTES_CARD_WIDTH, clampNotesWidth, clampTextWidth, notesCardWidth, textFontSize } from '../core/notesSize';
 import { expandStageToFit, relatedNodeIds, routeDiagramEdges } from '../core/layout';
+import { frameAndDescendantIds, notesInFrames } from '../core/frameOps';
 import { wireEndAngle } from '../core/wireGeom';
 import { createHumanOutlineSvg, createNodeIconSvg } from '../ui/icons';
 import {
@@ -69,6 +70,7 @@ import { clearGuides, paintGuides } from './guideOverlay';
 import { distancesTo, snapToGuides } from './guides';
 import {
   toggleEdgeInSelection,
+  toggleFrameInSelection,
   toggleNodeInSelection,
   toggleNotesInSelection,
   toggleZoneInSelection,
@@ -86,6 +88,11 @@ export function toggleSelectedZone(id: string): void {
 
 export function toggleSelectedNotes(id: string): void {
   const next = toggleNotesInSelection(app.selection, id);
+  applySelection(next);
+}
+
+export function toggleSelectedFrame(id: string): void {
+  const next = toggleFrameInSelection(app.selection, id);
   applySelection(next);
 }
 
@@ -1283,9 +1290,11 @@ function createNodeElement(node: DiagramNode): HTMLElement {
     let groupStartPositions: Map<string, [number, number]> | null = null;
     let groupZonePositions: Map<string, number> | null = null;
     let groupNotesPositions: Map<string, [number, number]> | null = null;
+    let groupFramePositions: Map<string, [number, number]> | null = null;
     let groupNodeEls: Map<string, HTMLElement> | null = null;
     let groupZoneEls: Map<string, HTMLElement> | null = null;
     let groupNotesEls: Map<string, HTMLElement> | null = null;
+    let groupFrameEls: Map<string, HTMLElement> | null = null;
     let hasMoved = false;
 
     triggerEl.addEventListener('pointerdown', (e) => {
@@ -1335,9 +1344,33 @@ function createNodeElement(node: DiagramNode): HTMLElement {
       origX = current.x;
       origY = current.y;
       if (app.selection.type === 'multi' && app.selection.ids.includes(current.id)) {
-        const ids = app.selection.ids;
+        const allFrameIds = new Set<string>();
+        for (const fid of app.selection.frameIds ?? []) {
+          for (const id of frameAndDescendantIds(app.doc.frames ?? [], fid)) allFrameIds.add(id);
+        }
+        groupFramePositions = allFrameIds.size
+          ? new Map(
+              (app.doc.frames ?? [])
+                .filter((f) => allFrameIds.has(f.id))
+                .map((f) => [f.id, [f.x, f.y] as [number, number]]),
+            )
+          : null;
+        if (groupFramePositions) {
+          groupFrameEls = new Map();
+          for (const child of framesLayer.children) {
+            if (child instanceof HTMLElement && child.dataset.frameId && groupFramePositions.has(child.dataset.frameId)) {
+              groupFrameEls.set(child.dataset.frameId, child);
+            }
+          }
+        } else {
+          groupFrameEls = null;
+        }
+        const ids = new Set(app.selection.ids);
+        for (const n of app.doc.nodes) {
+          if (n.frameId && allFrameIds.has(n.frameId)) ids.add(n.id);
+        }
         groupStartPositions = new Map(
-          app.doc.nodes.filter((n) => ids.includes(n.id)).map((n) => [n.id, [n.x, n.y] as [number, number]]),
+          app.doc.nodes.filter((n) => ids.has(n.id)).map((n) => [n.id, [n.x, n.y] as [number, number]]),
         );
         groupNodeEls = new Map();
         for (const child of nodesLayer.children) {
@@ -1359,11 +1392,12 @@ function createNodeElement(node: DiagramNode): HTMLElement {
         } else {
           groupZoneEls = null;
         }
-        const notesIds = app.selection.notesIds ?? [];
-        groupNotesPositions = notesIds.length
+        const notesIds = new Set(app.selection.notesIds ?? []);
+        for (const c of notesInFrames(app.doc, allFrameIds)) notesIds.add(c.id);
+        groupNotesPositions = notesIds.size
           ? new Map(
               app.doc.notesCards
-                .filter((card) => notesIds.includes(card.id))
+                .filter((card) => notesIds.has(card.id))
                 .map((card) => [card.id, [card.x, card.y] as [number, number]]),
             )
           : null;
@@ -1381,9 +1415,11 @@ function createNodeElement(node: DiagramNode): HTMLElement {
         groupStartPositions = null;
         groupZonePositions = null;
         groupNotesPositions = null;
+        groupFramePositions = null;
         groupNodeEls = null;
         groupZoneEls = null;
         groupNotesEls = null;
+        groupFrameEls = null;
       }
       hasMoved = false;
       triggerEl.setPointerCapture(e.pointerId);
@@ -1411,7 +1447,10 @@ function createNodeElement(node: DiagramNode): HTMLElement {
 
       if (!hasMoved) return;
       const groupSize =
-        (groupStartPositions?.size ?? 0) + (groupZonePositions?.size ?? 0) + (groupNotesPositions?.size ?? 0);
+        (groupStartPositions?.size ?? 0) +
+        (groupZonePositions?.size ?? 0) +
+        (groupNotesPositions?.size ?? 0) +
+        (groupFramePositions?.size ?? 0);
       if (groupStartPositions && groupSize > 1) {
         let stepDx = app.snapToGrid ? Math.round(dx / 16) * 16 : Math.round(dx);
         let stepDy = app.snapToGrid ? Math.round(dy / 16) * 16 : Math.round(dy);
@@ -1422,8 +1461,22 @@ function createNodeElement(node: DiagramNode): HTMLElement {
           stepDy = Math.max(stepDy, Math.min(0, minY - sy));
         };
         for (const [sx, sy] of groupStartPositions.values()) stop(sx, sy, 24);
+        for (const [sx, sy] of groupFramePositions?.values() ?? []) stop(sx, sy, 24);
         for (const [sx, sy] of groupNotesPositions?.values() ?? []) stop(sx, sy, 16);
         for (const sx of groupZonePositions?.values() ?? []) stop(sx, 16, 16);
+        if (groupFramePositions) {
+          for (const [id, [sx, sy]] of groupFramePositions) {
+            const frame = app.doc.frames?.find((f) => f.id === id);
+            if (!frame) continue;
+            frame.x = Math.max(16, sx + stepDx);
+            frame.y = Math.max(24, sy + stepDy);
+            const el = groupFrameEls?.get(id);
+            if (el) {
+              el.style.setProperty('--fx', String(frame.x));
+              el.style.setProperty('--fy', String(frame.y));
+            }
+          }
+        }
         for (const [id, [sx, sy]] of groupStartPositions.entries()) {
           const member = liveNode(id);
           if (!member) continue;
@@ -1478,9 +1531,11 @@ function createNodeElement(node: DiagramNode): HTMLElement {
       groupStartPositions = null;
       groupZonePositions = null;
       groupNotesPositions = null;
+      groupFramePositions = null;
       groupNodeEls = null;
       groupZoneEls = null;
       groupNotesEls = null;
+      groupFrameEls = null;
       clearGuides();
       wrapper.classList.remove('is-dragging-node');
       dragHandle.classList.remove('dragging');
@@ -1989,7 +2044,11 @@ export function updateVisualSelectionHighlights(): void {
   const notesCards = Array.from(notesLayer.querySelectorAll<HTMLElement>('.blueprint-spec'));
 
   for (const fb of framesLayer.querySelectorAll<HTMLElement>('.frame-box')) {
-    fb.classList.toggle('is-selected', app.selection.type === 'frame' && fb.dataset.frameId === app.selection.id);
+    const fid = fb.dataset.frameId || '';
+    const frameSelected =
+      (app.selection.type === 'frame' && fid === app.selection.id) ||
+      (app.selection.type === 'multi' && (app.selection.frameIds ?? []).includes(fid));
+    fb.classList.toggle('is-selected', frameSelected);
   }
   for (const zb of zoneBanners) {
     const zoneSelected =

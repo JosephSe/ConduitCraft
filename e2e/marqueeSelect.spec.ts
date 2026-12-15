@@ -182,3 +182,84 @@ test('middle-mouse drag pans the canvas without starting a marquee', async ({ pa
   const after = await page.locator('#stage-world').evaluate((el) => (el as HTMLElement).style.transform);
   expect(after).not.toBe(before);
 });
+
+test('marquee drag and Shift+click include frames alongside components, and dragging/deleting handles both', async ({ page }) => {
+  await open(page);
+  const nodes = await visibleNodes(page);
+  const target = nodes.sort((a, b) => a.x - b.x || a.y - b.y)[1] ?? nodes[0];
+
+  // Draw a frame with generous margin around the target node
+  const fx1 = target.x - 40;
+  const fy1 = target.y - 60;
+  const fx2 = target.right + 40;
+  const fy2 = target.bottom + 40;
+  await page.locator('[data-rail-tool="frame"]').click();
+  await page.mouse.move(fx1, fy1);
+  await page.mouse.down();
+  await page.mouse.move(fx2, fy2, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator('.frame-box')).toHaveCount(1);
+
+  // Clear selection
+  await page.locator('#canvas-viewport').click({ position: { x: 4, y: 4 } });
+  await expect(page.locator('.frame-box.is-selected')).toHaveCount(0);
+
+  // Drag-selecting purely inside the frame's interior around the node selects only the node, not the frame
+  const inStart = await emptyPointNear(page, target.x - 10, target.y - 10);
+  const inEnd = await emptyPointNear(page, target.right + 10, target.bottom + 10);
+  await page.mouse.move(inStart.x, inStart.y);
+  await page.mouse.down();
+  await page.mouse.move(inEnd.x, inEnd.y, { steps: 8 });
+  await page.mouse.up();
+  expect(await selectedNodeIds(page)).toContain(target.id);
+  await expect(page.locator('.frame-box.is-selected')).toHaveCount(0);
+
+  // Drag-selecting around the outside of the frame selects BOTH the frame and the inner node
+  await page.locator('#canvas-viewport').click({ position: { x: 4, y: 4 } });
+  const outStart = await emptyPointNear(page, fx1 - 18, fy1 - 22);
+  const outEnd = await emptyPointNear(page, fx2 + 18, fy2 + 18);
+  await page.mouse.move(outStart.x, outStart.y);
+  await page.mouse.down();
+  await page.mouse.move(outEnd.x, outEnd.y, { steps: 8 });
+  await page.mouse.up();
+  expect(await selectedNodeIds(page)).toContain(target.id);
+  await expect(page.locator('.frame-box.is-selected')).toHaveCount(1);
+
+  // Dragging the selected component moves both the frame and component once (no double-move)
+  const beforeFrame = (await page.locator('.frame-box').first().boundingBox())!;
+  const beforeNode = (await page.locator(`.arch-node[data-node="${target.id}"]`).boundingBox())!;
+  await page.mouse.move(target.x + 20, target.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(target.x + 20 + 64, target.y + 20 + 48, { steps: 8 });
+  await page.mouse.up();
+  const afterFrame = (await page.locator('.frame-box').first().boundingBox())!;
+  const afterNode = (await page.locator(`.arch-node[data-node="${target.id}"]`).boundingBox())!;
+  const dfx = afterFrame.x - beforeFrame.x;
+  const dnx = afterNode.x - beforeNode.x;
+  expect(dfx).toBeGreaterThan(30);
+  expect(Math.abs(dfx - dnx)).toBeLessThanOrEqual(4);
+
+  // Shift+click toggles the frame out and back in, showing its frame chip in the inspector
+  await page.keyboard.down('Shift');
+  await page.locator('.frame-title-bar').first().click();
+  await page.keyboard.up('Shift');
+  await expect(page.locator('.frame-box.is-selected')).toHaveCount(0);
+  expect(await selectedNodeIds(page)).toContain(target.id);
+
+  await page.keyboard.down('Shift');
+  await page.locator('.frame-title-bar').first().click();
+  await page.keyboard.up('Shift');
+  await expect(page.locator('.frame-box.is-selected')).toHaveCount(1);
+  await expect(page.locator('.selection-member-chip.frame-chip')).toHaveCount(1);
+
+  // Delete removes both frame and selected nodes in one undo step; Undo restores both
+  const selectedBeforeDelete = await selectedNodeIds(page);
+  const nodeCountBefore = await page.locator('.arch-node').count();
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.frame-box')).toHaveCount(0);
+  await expect(page.locator('.arch-node')).toHaveCount(nodeCountBefore - selectedBeforeDelete.length);
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('.frame-box')).toHaveCount(1);
+  await expect(page.locator('.arch-node')).toHaveCount(nodeCountBefore);
+});

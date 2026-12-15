@@ -2,10 +2,9 @@
  * Colour, kind and shape pickers on the contextual toolbar (C2). Each opens a small popover of choices below its
  * button; choosing one changes every selected component in one undo step and closes the popover.
  */
-import { setAccent, setKind, setShape } from '../core/appearance';
-import { NODE_SHAPE_LABELS, NODE_SHAPES } from '../core/nodeStyle';
+import { defaultShapeFor, setAccent, setKind, setShape, shapeOptionsFor } from '../core/appearance';
 import { STREAM_TONE_OPTIONS, kindStencils } from '../templates/presets';
-import type { DiagramNode, NodeKind, NodeShape, StreamTone } from '../types';
+import type { DiagramNode, NodeKind, StreamTone } from '../types';
 import { app, mutateWithHistory } from './state';
 import { renderAll } from './render';
 
@@ -59,11 +58,12 @@ function choicesFor(which: 'colour' | 'kind' | 'shape', nodes: DiagramNode[]): C
       run: () => choose((ns) => setKind(ns, s.kind as NodeKind, app.doc.diagramKind)),
     }));
   }
-  const same = all((n) => n.shape ?? 'card');
-  return NODE_SHAPES.map((shape) => ({
-    label: NODE_SHAPE_LABELS[shape],
+  const fallback = defaultShapeFor(app.doc.diagramKind);
+  const same = all((n) => n.shape ?? fallback);
+  return shapeOptionsFor(app.doc.diagramKind).map(({ shape, label }) => ({
+    label,
     current: same(shape),
-    run: () => choose((ns) => setShape(ns, shape as NodeShape, app.doc.diagramKind)),
+    run: () => choose((ns) => setShape(ns, shape, app.doc.diagramKind)),
   }));
 }
 
