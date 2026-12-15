@@ -7,6 +7,8 @@ export interface WheelInput {
   deltaMode: number;
   /** Browsers report a trackpad pinch as a wheel event with ctrlKey set. */
   ctrlKey: boolean;
+  /** Cmd+wheel (macOS) zooms the canvas rather than panning. */
+  metaKey?: boolean;
 }
 
 /** Zoom change per pixel of wheel travel. A 100px mouse-wheel notch comes to ~1.08x, as the fixed step used to. */
@@ -22,9 +24,9 @@ function toPixels(delta: number, deltaMode: number): number {
   return delta;
 }
 
-/** Mostly-sideways scrolling (a two-finger swipe, or shift+wheel) pans; everything else zooms. */
-export function isPanGesture(input: Pick<WheelInput, 'deltaX' | 'deltaY' | 'ctrlKey'>): boolean {
-  return !input.ctrlKey && Math.abs(input.deltaX) > Math.abs(input.deltaY);
+/** Unmodified two-finger trackpad/wheel scrolling in any direction pans; pinch (ctrlKey) and Ctrl/Cmd+wheel zoom. */
+export function isPanGesture(input: Pick<WheelInput, 'deltaX' | 'deltaY' | 'ctrlKey' | 'metaKey'>): boolean {
+  return !input.ctrlKey && !input.metaKey;
 }
 
 /** Pan distance in pixels for a pan gesture. The content follows the fingers, so it moves opposite the delta. */
@@ -38,7 +40,8 @@ export function wheelPan(input: WheelInput): { dx: number; dy: number } {
  * Scrolling up (negative deltaY) zooms in.
  */
 export function wheelZoomFactor(input: WheelInput): number {
-  const px = Math.max(-MAX_DELTA_PX, Math.min(MAX_DELTA_PX, toPixels(input.deltaY, input.deltaMode)));
+  const delta = input.deltaY !== 0 ? input.deltaY : input.deltaX;
+  const px = Math.max(-MAX_DELTA_PX, Math.min(MAX_DELTA_PX, toPixels(delta, input.deltaMode)));
   return Math.exp(-px * (input.ctrlKey ? PINCH_ZOOM_PER_PX : WHEEL_ZOOM_PER_PX));
 }
 

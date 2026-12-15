@@ -2797,7 +2797,7 @@ export function initEvents(): void {
     'wheel',
     (e) => {
       e.preventDefault();
-      const input = { deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode, ctrlKey: e.ctrlKey };
+      const input = { deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode, ctrlKey: e.ctrlKey, metaKey: e.metaKey };
       if (isPanGesture(input)) {
         const { dx, dy } = wheelPan(input);
         app.panX += dx;
@@ -2807,6 +2807,37 @@ export function initEvents(): void {
       }
       const rect = viewport.getBoundingClientRect();
       zoomAround(app.scale * wheelZoomFactor(input), e.clientX - rect.left, e.clientY - rect.top);
+    },
+    { passive: false },
+  );
+
+  // Safari trackpad pinch emits GestureEvent rather than ctrlKey wheel events.
+  type SafariGestureEvent = Event & { scale: number; clientX: number; clientY: number };
+  let gestureBaseScale: number | null = null;
+  viewport.addEventListener(
+    'gesturestart',
+    (e) => {
+      e.preventDefault();
+      gestureBaseScale = app.scale;
+    },
+    { passive: false },
+  );
+  viewport.addEventListener(
+    'gesturechange',
+    (e) => {
+      e.preventDefault();
+      if (gestureBaseScale === null) return;
+      const ge = e as SafariGestureEvent;
+      const rect = viewport.getBoundingClientRect();
+      zoomAround(gestureBaseScale * ge.scale, ge.clientX - rect.left, ge.clientY - rect.top);
+    },
+    { passive: false },
+  );
+  viewport.addEventListener(
+    'gestureend',
+    (e) => {
+      e.preventDefault();
+      gestureBaseScale = null;
     },
     { passive: false },
   );

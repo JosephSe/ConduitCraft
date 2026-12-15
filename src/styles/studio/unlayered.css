@@ -1838,12 +1838,24 @@ body:not([data-animate-wires]) .workspace[data-lens="design"] .conduit-group:not
   line-height: 1.1;
   text-align: center;
   white-space: normal;
-  text-wrap: balance;
   overflow-wrap: break-word;
+}
+.workspace:not([data-diagram-kind="flowchart"]) #stage-world[data-lod="low"] .node-title,
+[data-diagram-kind="flowchart"] [data-lod]:not([data-lod="high"]) .node-title {
+  text-wrap: balance;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+[data-diagram-kind="flowchart"] .node-title {
+  font-size: clamp(14px, 13px / var(--cam-scale), 34px);
+}
+[data-diagram-kind="flowchart"] .node-sub {
+  font-size: clamp(12px, 11px / var(--cam-scale), 22px);
+}
+[data-diagram-kind="flowchart"] [data-lod]:not([data-lod="high"]) .node-title {
+  line-height: 1.15;
 }
 /* Zoomed out there is no room for the tile and a name, so the name gets the whole box. The actor keeps its figure. */
 #stage-world[data-lod="low"] .arch-node:not([data-kind="actor"]) .node-top { display: none; }
@@ -1885,12 +1897,21 @@ body:not([data-animate-wires]) .workspace[data-lens="design"] .conduit-group:not
   font-family: var(--cc-font-map);
   font-size: clamp(14px, calc(13px / var(--cam-scale, 1)), 34px);
   height: auto;
-  max-inline-size: none;        /* a narrow frame's title may run past the frame's right edge rather than be cut */
   line-height: 1.3;
-  padding-block: 0.1em;
-  margin-top: -0.7em;
   border-width: calc(1px / var(--cam-scale, 1));
   border-radius: calc(5px / var(--cam-scale, 1));
+}
+[data-diagram-kind="flowchart"] #stage-world .frame-title-bar {
+  font-size: clamp(12px, 12px / var(--cam-scale), 34px);
+  height: auto;
+  min-height: 24px;
+  line-height: 1.3;
+}
+#stage-world[data-lod="low"] .frame-title-bar,
+[data-diagram-kind="flowchart"] [data-lod]:not([data-lod="high"]) .frame-title-bar {
+  max-inline-size: none;        /* a narrow frame's title may run past the frame's right edge rather than be cut */
+  padding-block: 0.1em;
+  margin-top: -0.7em;
 }
 
 /* Medium: tile, title, subtitle and the status light; the rest waits for high. */
