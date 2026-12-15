@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="An interactive ConduitCraft V5 design prototype. Build a picture of your system, follow a request, and explain what matters.">
+  <title>ConduitCraft V5 · The living system notebook</title>
+  <link rel="icon" href="../../public/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./prototype.css">
+  <script src="./prototype.js" defer></script>
+</head>
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <symbol id="i-brand" viewBox="0 0 24 24"><path d="M4 7h7v10H4zM13 3h7v10h-7zM7.5 17v4H20v-8M11 12h2"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></symbol>
+      <symbol id="i-design" viewBox="0 0 24 24"><path d="m15 4 5 5-11 11H4v-5Zm-3 3 5 5"/></symbol>
+      <symbol id="i-traffic" viewBox="0 0 24 24"><path d="M3 7h15m-4-4 4 4-4 4M21 17H6m4-4-4 4 4 4"/></symbol>
+      <symbol id="i-review" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6ZM8 12l3 3 5-6"/></symbol>
+      <symbol id="i-present" viewBox="0 0 24 24"><path d="M3 3h18v13H3zM12 16v5m-4 0 4-3 4 3M9 7l6 3-6 3Z"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M5 12v8h14v-8"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+      <symbol id="i-browser" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/></symbol>
+      <symbol id="i-gateway" viewBox="0 0 24 24"><path d="m12 2 8 5v10l-8 5-8-5V7ZM8 12h8m-3-3 3 3-3 3"/></symbol>
+      <symbol id="i-service" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-12-2 14"/></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></symbol>
+      <symbol id="i-cache" viewBox="0 0 24 24"><path d="m13 2-9 12h7l-1 8 10-13h-8Z"/></symbol>
+      <symbol id="i-queue" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M8 10v4m4-4v4m4-4v4"/></symbol>
+      <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></symbol>
+      <symbol id="i-card" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h3"/></symbol>
+      <symbol id="i-node" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></symbol>
+      <symbol id="i-flow" viewBox="0 0 24 24"><path d="m12 3 6 6-6 6-6-6Zm0 12v5M6 9H3v11m15-11h3v11"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 3h14v18H5a3 3 0 0 1 0-6h14M5 3a3 3 0 0 0-3 3v12M9 7h6m-6 4h4"/></symbol>
+      <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 3h14v12l-6 6H5Zm8 18v-6h6M8 8h8m-8 4h5"/></symbol>
+      <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7m2-4v6l4 2"/></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24"><path d="m8 5-5 5 5 5M3 10h11a6 6 0 0 1 0 12"/></symbol>
+      <symbol id="i-pointer" viewBox="0 0 24 24"><path d="m5 3 14 10-7 1-3 7Z"/></symbol>
+      <symbol id="i-connect" viewBox="0 0 24 24"><circle cx="5" cy="5" r="3"/><circle cx="19" cy="19" r="3"/><path d="M5 8v5a6 6 0 0 0 6 6h5"/></symbol>
+      <symbol id="i-arrange" viewBox="0 0 24 24"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="3" y="15" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 4 12 8-12 8Z"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="m12 3 10 18H2Zm0 6v5m0 3v1"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/></symbol>
+      <symbol id="i-fit" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m12-6v6h-6"/></symbol>
+      <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4m-4 4v3"/></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5m8 0h6"/></symbol>
+    </defs>
+  </svg>
+
+  <a class="skip-link" href="#canvas-title">Skip to diagram</a>
+  <div class="app-shell" id="app-shell">
+    <header class="topbar">
+      <button class="brand" data-action="home" aria-label="ConduitCraft V5 · Open notebook home">
+        <span class="brand-mark"><svg class="icon"><use href="#i-brand"/></svg></span>
+        <span class="brand-name">ConduitCraft</span> <span class="version-badge">V5</span>
+      </button>
+      <div class="document-identity"><span class="identity-slash">/</span><svg class="icon"><use href="#i-book"/></svg><span>Marquee</span><span class="save-dot" id="save-dot"></span><span class="save-status" id="save-status">Example notebook</span></div>
+      <nav class="lens-switcher" aria-label="Workspace mode">
+        <button data-lens="design" aria-pressed="true"><svg class="icon"><use href="#i-design"/></svg>Design<span class="lens-key">1</span></button>
+        <button data-lens="traffic" aria-pressed="false"><svg class="icon"><use href="#i-traffic"/></svg><span id="traffic-label">Traffic</span><span class="lens-key">2</span></button>
+        <button data-lens="review" aria-pressed="false"><svg class="icon"><use href="#i-review"/></svg>Review<span class="count-badge" id="review-count">2</span></button>
+      </nav>
+      <div class="top-actions">
+        <button class="icon-button" data-action="search" aria-label="Find or run a command" title="Find or run a command · ⌘K"><svg class="icon"><use href="#i-search"/></svg></button>
+        <button class="icon-button" id="theme-button" data-action="theme" aria-label="Switch to dark theme"><svg class="icon"><use href="#i-moon"/></svg></button>
+        <span class="action-divider"></span>
+        <button class="button present-button" data-action="present" aria-label="Present"><svg class="icon"><use href="#i-present"/></svg><span>Present</span></button>
+        <button class="button primary share-button" data-action="share" aria-label="Share"><svg class="icon"><use href="#i-share"/></svg><span>Share</span></button>
+      </div>
+    </header>
+
+    <aside class="navigator" id="navigator" aria-label="Notebook navigator">
+      <div class="navigator-heading"><span class="eyebrow">Your notebook</span><button class="icon-button small" data-action="navigator" aria-label="Close navigator"><svg class="icon"><use href="#i-panel"/></svg></button></div>
+      <button class="notebook-switch" data-action="home"><span class="notebook-icon"><svg class="icon"><use href="#i-book"/></svg></span><span><strong>Marquee</strong><small>Flash-sale ticketing</small></span><svg class="icon"><use href="#i-down"/></svg></button>
+      <div class="nav-section-heading"><span class="eyebrow">Pages</span><button class="icon-button small" data-action="new-page" aria-label="Add a page"><svg class="icon"><use href="#i-plus"/></svg></button></div>
+      <nav id="navigator-pages" class="nav-pages" aria-label="Notebook pages"></nav>
+      <div class="nav-section-heading"><span class="eyebrow">On this page</span><span class="tiny-count" id="outline-count">8</span></div>
+      <nav class="outline" id="outline" aria-label="Components"></nav>
+      <div class="navigator-bottom">
+        <button class="nav-link" data-action="decisions"><svg class="icon"><use href="#i-note"/></svg><span>Decisions</span><span class="tiny-count">2</span></button>
+        <button class="nav-link" data-action="snapshots"><svg class="icon"><use href="#i-history"/></svg><span>Checkpoints</span><span class="tiny-count" id="snapshot-count">0</span></button>
+        <div class="local-note"><svg class="icon"><use href="#i-lock"/></svg><span>Your ideas stay here.<br><strong>Local-only concept.</strong></span></div>
+        <button class="learn-link" data-action="guide">A little help getting around <span>↗</span></button>
+      </div>
+    </aside>
+
+    <main class="canvas" id="canvas">
+      <div class="canvas-heading">
+        <div class="canvas-breadcrumb"><button class="icon-button navigator-toggle" data-action="navigator" aria-label="Open navigator"><svg class="icon"><use href="#i-panel"/></svg></button><span>Marquee</span><svg class="icon"><use href="#i-chevron"/></svg><span id="breadcrumb-page">Checkout system</span><span class="draft-badge">EXAMPLE</span></div>
+        <div class="canvas-title-row"><div><h1 id="canvas-title" tabindex="-1">Checkout, end to end.</h1><p id="canvas-subtitle">From the first click to the confirmation email. One shared understanding.</p></div><button class="icon-button" data-action="page-info" aria-label="About this diagram"><svg class="icon"><use href="#i-info"/></svg></button></div>
+        <div class="canvas-meta"><span id="canvas-count">8 components · 8 connections</span><span class="meta-dot">·</span><span><span class="small-dot"></span>Architecture</span><button data-action="decisions" class="decision-chip"><svg class="icon"><use href="#i-note"/></svg>2 decisions documented</button></div>
+      </div>
+
+      <div class="stage-viewport" id="stage-viewport" tabindex="0" aria-label="Diagram canvas. Select components to inspect. Drag empty space to pan. Use zoom controls to read.">
+        <div class="stage-world" id="stage-world"><div id="zones-layer"></div><svg id="wires-layer" aria-label="Diagram connections"></svg><div id="nodes-layer"></div></div>
+        <div class="empty-canvas" id="empty-canvas" hidden><span class="empty-illustration"><svg class="icon"><use href="#i-connect"/></svg></span><h2>A little structure.<br>A lot of possibility.</h2><p>Start with a component, or type a whole connected system.</p><button class="button primary" data-action="add">Create your first component <span>↗</span></button><button class="text-button" data-action="example-chain">Try: client → API → database</button></div>
+      </div>
+
+      <div class="canvas-overlay">
+        <div class="map-legend" id="map-legend"><span class="legend-title">MAP KEY</span><button data-tone="blue"><span class="legend-line blue"></span>Request</button><button data-tone="green"><span class="legend-line green"></span>Data</button><button data-tone="amber"><span class="legend-line amber dashed"></span>Async</button><button data-tone="violet"><span class="legend-line violet"></span>External</button></div>
+        <div class="task-dock-wrap"><div class="task-hint" id="task-hint">A thought, a component, a whole system. Start with <kbd>/</kbd></div><div class="task-dock" id="task-dock" aria-label="Canvas tools"></div></div>
+        <div class="view-controls"><button class="reading-button" data-action="read-view" title="Zoom to a readable view">Read</button><span></span><button class="icon-button" data-action="zoom-out" aria-label="Zoom out"><svg class="icon"><use href="#i-minus"/></svg></button><button class="zoom-readout" data-action="zoom-reset" id="zoom-readout" aria-label="100%, reset zoom to 100 percent">100%</button><button class="icon-button" data-action="zoom-in" aria-label="Zoom in"><svg class="icon"><use href="#i-plus"/></svg></button><span></span><button class="icon-button" data-action="fit" aria-label="Fit diagram" title="Fit diagram"><svg class="icon"><use href="#i-fit"/></svg></button></div>
+      </div>
+
+      <footer class="canvas-footer"><div class="page-tabs" id="page-tabs" role="tablist" aria-label="Diagram pages"></div><button class="icon-button small" data-action="new-page" aria-label="Add a diagram page"><svg class="icon"><use href="#i-plus"/></svg></button><span class="prototype-note">V5 concept <span>·</span> Not a live system</span></footer>
+    </main>
+
+    <aside class="sidecar" id="sidecar" aria-label="Context panel"><div id="sidecar-content"></div></aside>
+  </div>
+
+  <div class="presentation-header" id="presentation-header" hidden><span class="presentation-brand"><svg class="icon"><use href="#i-brand"/></svg>Marquee <span>THE SYSTEM, EXPLAINED</span></span><button class="button" data-action="exit-present">Exit presentation <kbd>esc</kbd></button></div>
+  <div class="presentation-caption" id="presentation-caption" hidden></div>
+  <div class="presentation-controls" id="presentation-controls" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <div class="visually-hidden" id="announcer" role="status" aria-live="polite"></div>
+
+  <dialog class="composer-dialog" id="composer-dialog" aria-label="Command composer">
+    <div class="composer-search"><svg class="icon"><use href="#i-search"/></svg><label class="visually-hidden" id="composer-heading" for="composer-input">Find, create, or do something</label><input id="composer-input" placeholder="A component, a command, a whole system…" autocomplete="off" spellcheck="false"><button class="key-button" data-action="close-dialog" aria-label="esc — Close composer">esc</button></div>
+    <div class="composer-scopes" id="composer-scopes" aria-label="Search scope"><button data-scope="all" aria-pressed="true">All</button><button data-scope="add" aria-pressed="false">Add</button><button data-scope="find" aria-pressed="false">Find</button><button data-scope="commands" aria-pressed="false">Commands</button><span>LOCAL. NOT AI.</span></div>
+    <div class="composer-results" id="composer-results"></div>
+    <span class="visually-hidden" id="composer-selection" aria-live="polite"></span>
+    <div class="composer-footer"><span><kbd>↑</kbd><kbd>↓</kbd> navigate <kbd>↵</kbd> choose</span><span>Small beginnings. Connected ideas.</span></div>
+  </dialog>
+
+  <dialog class="home-dialog" id="home-dialog" aria-labelledby="home-title">
+    <button class="icon-button dialog-close" data-action="close-dialog" aria-label="Close home"><svg class="icon"><use href="#i-close"/></svg></button>
+    <div class="home-intro"><span class="eyebrow">CONDUITCRAFT / V5</span><h2 id="home-title">Make the system<br><em>make sense.</em></h2><p>A living notebook for the things you build.<br>Draw a possibility. Follow a request. Share the why.</p><div class="home-actions"><button class="button primary" data-action="blank">Start a diagram <svg class="icon"><use href="#i-arrow"/></svg></button><button class="button" data-action="close-dialog">Explore this example</button></div><span class="home-local"><svg class="icon"><use href="#i-lock"/></svg>No account. No cloud. Just your ideas.</span></div>
+    <div class="home-art" aria-hidden="true"><span class="art-kicker">A LITTLE CLARITY GOES A LONG WAY.</span><div class="art-node art-client"><svg class="icon"><use href="#i-browser"/></svg>A request</div><div class="art-node art-api"><svg class="icon"><use href="#i-service"/></svg>A possibility</div><div class="art-node art-store"><svg class="icon"><use href="#i-database"/></svg>An understanding</div><svg class="art-wires" viewBox="0 0 360 380"><path d="M115 100v60q0 25 25 25h90v70"/><path d="M230 255v52q0 15-15 15h-85"/></svg><div class="art-note">The best diagrams don't just<br>show what. They explain why.<span>↗</span></div></div>
+    <div class="home-examples"><div><span class="eyebrow">PICK UP A THREAD</span><h3>One notebook. Three perspectives.</h3></div><div class="example-cards"><button data-page="checkout"><span class="example-symbol blue"><svg class="icon"><use href="#i-layers"/></svg></span><strong>Checkout system</strong><small>Follow an order, end to end.</small><span>Explore architecture ↗</span></button><button data-page="regions"><span class="example-symbol green"><svg class="icon"><use href="#i-globe"/></svg></span><strong>Regional failover</strong><small>See the alternative path.</small><span>Explore resilience ↗</span></button><button data-page="refund"><span class="example-symbol violet"><svg class="icon"><use href="#i-flow"/></svg></span><strong>The refund flow</strong><small>Walk through a decision.</small><span>Explore a flowchart ↗</span></button></div></div>
+  </dialog>
+
+  <dialog class="share-dialog" id="share-dialog" aria-labelledby="share-title">
+    <div class="dialog-heading"><div><span class="eyebrow">PASS THE UNDERSTANDING ON</span><h2 id="share-title">Good ideas travel.</h2><p>A picture for the document. An explanation for the conversation.</p></div><button class="icon-button" data-action="close-dialog" aria-label="Close export"><svg class="icon"><use href="#i-close"/></svg></button></div>
+    <div class="share-layout"><div class="export-preview"><div id="export-preview-art"></div><div><span class="eyebrow">MARQUEE / SYSTEM NOTEBOOK</span><h3 id="export-preview-title">Checkout system</h3><p>Example architecture · Modeled, not monitored</p></div></div><div class="export-options"><span class="field-label" id="export-choice-label">What would you like to share?</span><div class="export-format-list" role="radiogroup" aria-labelledby="export-choice-label"><label><input type="radio" name="export-format" value="svg" checked><span><strong>A clear picture</strong><small>SVG · vector, current page</small></span><svg class="icon"><use href="#i-layers"/></svg></label><label><input type="radio" name="export-format" value="markdown"><span><strong>The explanation</strong><small>Markdown · purpose, components, decisions</small></span><svg class="icon"><use href="#i-note"/></svg></label><label><input type="radio" name="export-format" value="json"><span><strong>This prototype notebook</strong><small>JSON · demo data, not a Blueprint file</small></span><svg class="icon"><use href="#i-terminal"/></svg></label></div><div class="share-disclosure"><svg class="icon"><use href="#i-info"/></svg><p>Exports include this example's names and notes. Review them before sharing. Live links aren't connected in this prototype.</p></div><button class="button primary full-width" data-action="download"><svg class="icon"><use href="#i-download"/></svg>Download export</button></div></div>
+  </dialog>
+
+  <dialog class="notebook-dialog" id="notebook-dialog" aria-labelledby="notebook-dialog-title"><div id="notebook-dialog-content"></div></dialog>
+</body>
+</html>

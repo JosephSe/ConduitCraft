@@ -10,6 +10,8 @@
 
 **Status:** Proposed design. This document does not mean the features below are implemented or validated with users. No application code was changed for this audit.
 
+**Interactive visual companion:** `docs/v5/prototype.html` demonstrates the V5 direction with isolated example data. See `docs/v5/README.md` for launch instructions, working interactions, and prototype limitations. It is not a replacement for the production implementation plan.
+
 > The next ConduitCraft should not feel like a diagram editor with a simulation panel attached. It should feel like a place where a system becomes understandable: draw a possibility, follow a request, challenge an assumption, and leave with an explanation someone else can use.
 
 ---
