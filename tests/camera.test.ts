@@ -53,17 +53,30 @@ describe('wheelZoomFactor', () => {
   it('treats line and page deltas as larger distances than pixels', () => {
     assert.ok(wheelZoomFactor(wheel(-3, { deltaMode: 1 })) > wheelZoomFactor(wheel(-3)));
   });
+
+  it('zooms symmetrically on sideways delta when deltaY is zero', () => {
+    assert.ok(wheelZoomFactor({ deltaX: -60, deltaY: 0, deltaMode: 0, ctrlKey: true }) > 1);
+    assert.ok(
+      Math.abs(
+        wheelZoomFactor({ deltaX: -60, deltaY: 0, deltaMode: 0, ctrlKey: true }) *
+          wheelZoomFactor({ deltaX: 60, deltaY: 0, deltaMode: 0, ctrlKey: true }) -
+          1,
+      ) < 1e-12,
+    );
+  });
 });
 
 describe('pan gestures', () => {
-  it('pans on mostly-sideways scrolling, and zooms otherwise', () => {
-    assert.equal(isPanGesture({ deltaX: 40, deltaY: 3, ctrlKey: false }), true);
-    assert.equal(isPanGesture({ deltaX: 0, deltaY: 40, ctrlKey: false }), false);
-    assert.equal(isPanGesture({ deltaX: 3, deltaY: 40, ctrlKey: false }), false);
+  it('pans on unmodified two-finger scrolling in any direction', () => {
+    assert.equal(isPanGesture({ deltaX: 40, deltaY: 3, ctrlKey: false, metaKey: false }), true);
+    assert.equal(isPanGesture({ deltaX: 0, deltaY: 40, ctrlKey: false, metaKey: false }), true);
+    assert.equal(isPanGesture({ deltaX: 3, deltaY: 40, ctrlKey: false, metaKey: false }), true);
   });
 
-  it('never treats a pinch as a pan', () => {
+  it('never treats a pinch or Cmd/Ctrl+wheel as a pan', () => {
     assert.equal(isPanGesture({ deltaX: 40, deltaY: 3, ctrlKey: true }), false);
+    assert.equal(isPanGesture({ deltaX: 0, deltaY: 40, ctrlKey: true }), false);
+    assert.equal(isPanGesture({ deltaX: 0, deltaY: 40, ctrlKey: false, metaKey: true }), false);
   });
 
   it('moves the content opposite the scroll delta', () => {
