@@ -1387,7 +1387,9 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
         ? String(metaNode.subtitle).trim()
         : mNode?.subtitle !== undefined && mNode.subtitle !== ''
           ? mNode.subtitle
-          : stencil.defaultSubtitle;
+          : asFlowchart
+            ? ''
+            : stencil.defaultSubtitle;
 
     const eyebrow = (metaNode.eyebrow || stencil.eyebrow).trim();
     const footerLeft = (metaNode.footerLeft || stencil.footerLeft).trim();
@@ -1438,7 +1440,7 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
     const plate = (detectedFlowchart || targetFlowchart)
       ? detectedFlowchartPlate({ kind, shape, title, accent })
       : { kind, shape, accent };
-    const dims = asFlowchart ? flowchartNodeSize(plate.shape) : getNodeDimensions(plate.kind);
+    const dims = asFlowchart ? flowchartNodeSize(plate.shape, title) : getNodeDimensions(plate.kind);
 
     nodes.push({
       id,

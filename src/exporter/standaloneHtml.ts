@@ -1,4 +1,4 @@
-import type { DiagramDocument, DiagramNode, LevelContent, SelectionTarget, StreamTone } from '../types';
+import type { DiagramDocument, DiagramKind, DiagramNode, LevelContent, SelectionTarget, StreamTone } from '../types';
 import { clampTextWidth, notesCardWidth, textFontSize } from '../core/notesSize';
 import { STACK_BASE_Z, stackZIndices } from '../core/stack';
 import { CALLOUT_EST_HEIGHT, CALLOUT_ICONS, calloutTailAt, calloutTailSide, calloutTone, calloutWidth } from '../core/callouts';
@@ -24,7 +24,13 @@ import {
 } from '../core/nodeStyle';
 import { TONE_CSS, TONE_META } from '../shared/tones';
 import { normalizeLinks, toneName } from '../core/meta';
-import { flowScale } from '../core/wire';
+import {
+  WIRE_BADGE_LINE_HEIGHT,
+  WIRE_BADGE_PAD_Y,
+  WIRE_BADGE_SINGLE_HEIGHT,
+  WIRE_PROTOCOL_NAMES,
+  flowScale,
+} from '../core/wire';
 import sharedCss from '../styles/shared.css?raw';
 import viewerCss from '../styles/viewer.css?raw';
 import diagramStylesCss from '../styles/studio/diagramStyles.css?raw';
@@ -81,8 +87,8 @@ function exportedIconMarkup(node: DiagramNode, size: number, fallback: string): 
   return fallback || renderIconMarkup(node.icon, size);
 }
 
-function nodeBoxStyle(node: DiagramNode): string {
-  const padding = nodeShapeContentPadding(node.kind, node.shape, node.width, node.height);
+function nodeBoxStyle(node: DiagramNode, diagramKind?: DiagramKind): string {
+  const padding = nodeShapeContentPadding(node.kind, node.shape, node.width, node.height, diagramKind);
   const pad = padding ? `; padding: ${padding}` : '';
   return `--nx: ${node.x}; --ny: ${node.y}; --nw: ${node.width}; --nh: ${node.height}${pad}`;
 }
@@ -131,7 +137,7 @@ function renderExportedNode(
   const isDim = Boolean(multiSel && multiSel.ids.length > 0 && !isSel && !isRel);
   const stateCls = isRel ? ' is-related' : isDim ? ' is-dimmed' : '';
   const shape = nodeShapeAttr(node, flowchart) + (node.external ? ' data-external="true"' : '');
-  const box = nodeBoxStyle(node) + (zIndex !== undefined ? `; z-index: ${zIndex}` : '');
+  const box = nodeBoxStyle(node, flowchart ? 'flowchart' : 'architecture') + (zIndex !== undefined ? `; z-index: ${zIndex}` : '');
   const plate = nodePlateMarkup(node, direction);
   const badges = renderNodeBadges(node, options);
   if (node.kind === 'actor') {
@@ -354,10 +360,36 @@ export function generateStandaloneHtml(doc: DiagramDocument, options?: Standalon
       }
 
       if (e.label && e.badgePos && e.badgeWidth) {
-        const labelContent = e.protocol
-          ? `<tspan class="route-pill-proto">${escapeHtml(e.protocol)}</tspan> · ${escapeHtml(e.label)}`
-          : escapeHtml(e.label);
-        edgeLabels.push(`<g data-edge="${escapeHtml(e.id)}" data-tone="${escapeHtml(e.tone)}" transform="translate(${e.badgePos[0]}, ${e.badgePos[1]})"><rect class="route-pill-bg" x="${-Math.round(e.badgeWidth / 2)}" y="-11" width="${Math.round(e.badgeWidth)}" height="22" rx="7"/><text class="route-pill-text" text-anchor="middle" y="4">${labelContent}</text></g>`);
+        const lines = e.badgeLines && e.badgeLines.length > 0 ? e.badgeLines : [e.label];
+        const w = Math.round(e.badgeWidth);
+        const h = Math.round(
+          e.badgeHeight ??
+            (lines.length <= 1 ? WIRE_BADGE_SINGLE_HEIGHT : lines.length * WIRE_BADGE_LINE_HEIGHT + WIRE_BADGE_PAD_Y * 2),
+        );
+        const formatLine = (line: string, isFirst: boolean): string => {
+          if (isFirst && e.protocol) {
+            const protoName = WIRE_PROTOCOL_NAMES[e.protocol];
+            if (line === protoName || line.startsWith(`${protoName} · `)) {
+              const rest = line.slice(protoName.length);
+              return `<tspan class="route-pill-proto">${escapeHtml(protoName)}</tspan>${escapeHtml(rest)}`;
+            }
+          }
+          return escapeHtml(line);
+        };
+        const textMarkup =
+          lines.length <= 1
+            ? `<text class="route-pill-text" text-anchor="middle" y="4">${formatLine(lines[0], true)}</text>`
+            : (() => {
+                const firstY = -((lines.length - 1) * WIRE_BADGE_LINE_HEIGHT) / 2 + 4;
+                const spans = lines
+                  .map(
+                    (line, idx) =>
+                      `<tspan x="0" y="${Math.round((firstY + idx * WIRE_BADGE_LINE_HEIGHT) * 10) / 10}">${formatLine(line, idx === 0)}</tspan>`,
+                  )
+                  .join('');
+                return `<text class="route-pill-text" text-anchor="middle">${spans}</text>`;
+              })();
+        edgeLabels.push(`<g data-edge="${escapeHtml(e.id)}" data-tone="${escapeHtml(e.tone)}" transform="translate(${e.badgePos[0]}, ${e.badgePos[1]})"><rect class="route-pill-bg" x="${-Math.round(w / 2)}" y="${-Math.round(h / 2)}" width="${w}" height="${h}" rx="7"/>${textMarkup}</g>`);
       }
 
       return `

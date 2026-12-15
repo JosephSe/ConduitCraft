@@ -5,6 +5,7 @@ import { getNodeDimensions, tightenLegacyStoreCylinder } from '../src/core/layou
 import { importMermaidOrBlueprint, serializeToBlueprintMarkdown } from '../src/core/parser.ts';
 import {
   cylinderPlate,
+  flowchartShapePadding,
   nodeShapeContentPadding,
   normalizeNodeShape,
   sanitizeIconImage,
@@ -160,5 +161,20 @@ flowchart LR
 
     assert.match(viewerCss, /\.arch-node\[data-kind="client"\]\s*\.node-sub\s*\{[^}]*-webkit-line-clamp:\s*3/);
     assert.match(viewerCss, /\.arch-node\[data-kind="client"\](?::not\([^)]*\))*\s*\{[^}]*overflow:\s*hidden/);
+  });
+
+  it('uses flowchart-specific interior padding without changing architecture padding', () => {
+    const pillPad = flowchartShapePadding('pill', 156, 52);
+    assert.ok(pillPad.top >= 7 && pillPad.bottom >= 7);
+    assert.ok(pillPad.left >= 16 && pillPad.right >= 16);
+    assert.equal(nodeShapeContentPadding('service', 'pill', 156, 52, 'flowchart'), `${pillPad.top}px ${pillPad.right}px`);
+    assert.equal(nodeShapeContentPadding('service', 'diamond', 196, 104, 'flowchart'), '23px 47px');
+    assert.equal(nodeShapeContentPadding('service', 'card', 204, 76, 'flowchart'), '11px 16px');
+    assert.equal(nodeShapeContentPadding('service', 'rounded', 196, 72, 'flowchart'), '8px 16px');
+
+    // Architecture padding remains unchanged.
+    assert.equal(nodeShapeContentPadding('service', 'card', 222, 142), '');
+    assert.equal(nodeShapeContentPadding('service', 'rounded', 222, 142), '');
+    assert.equal(nodeShapeContentPadding('service', 'diamond', 222, 142), `${Math.round(142 * 0.26)}px ${Math.round(222 * 0.27)}px`);
   });
 });

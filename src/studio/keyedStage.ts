@@ -5,6 +5,13 @@ import { NOTES_CARD_WIDTH, clampNotesWidth, clampTextWidth, notesCardWidth, text
 import { expandStageToFit, relatedNodeIds, routeDiagramEdges } from '../core/layout';
 import { frameAndDescendantIds, notesInFrames } from '../core/frameOps';
 import { wireEndAngle } from '../core/wireGeom';
+import {
+  WIRE_BADGE_LINE_HEIGHT,
+  WIRE_BADGE_MIN_WIDTH,
+  WIRE_BADGE_PAD_X,
+  WIRE_BADGE_PAD_Y,
+  WIRE_BADGE_SINGLE_HEIGHT,
+} from '../core/wire';
 import { createHumanOutlineSvg, createNodeIconSvg } from '../ui/icons';
 import {
   cylinderPlate,
@@ -961,26 +968,72 @@ function createWireGroup(edgeId: string): SVGGElement {
     badge.classList.toggle('is-dimmed', g.classList.contains('is-dimmed'));
     badge.classList.toggle('is-tag-dimmed', g.classList.contains('is-tag-dimmed'));
     badge.classList.toggle('is-hovered', g.classList.contains('is-hovered'));
-    const bw = Math.round(edge.badgeWidth);
-    badgeRect?.setAttribute('x', String(-Math.round(bw / 2)));
-    badgeRect?.setAttribute('width', String(bw));
-    const protoSig = `${edge.protocol ?? ''}|${edge.label}`;
+    const lines = edge.badgeLines && edge.badgeLines.length > 0 ? edge.badgeLines : [edge.label];
+    const bh = Math.round(
+      edge.badgeHeight ??
+        (lines.length <= 1 ? WIRE_BADGE_SINGLE_HEIGHT : lines.length * WIRE_BADGE_LINE_HEIGHT + WIRE_BADGE_PAD_Y * 2),
+    );
+    const protoSig = `${edge.protocol ?? ''}|${lines.join('\n')}`;
     if (badgeText && badgeText.dataset.sig !== protoSig) {
       badgeText.dataset.sig = protoSig;
-      const sepIdx = edge.protocol ? edge.label.indexOf(' · ') : -1;
-      if (edge.protocol && edge.label.length > 0) {
-        const protoPart = sepIdx > 0 ? edge.label.slice(0, sepIdx) : edge.label;
-        const restPart = sepIdx > 0 ? edge.label.slice(sepIdx) : '';
-        badgeText.replaceChildren();
-        const tProto = document.createElementNS(SVG_NS, 'tspan');
-        tProto.setAttribute('class', 'route-pill-proto');
-        tProto.textContent = protoPart;
-        badgeText.append(tProto);
-        if (restPart) badgeText.append(document.createTextNode(restPart));
+      if (lines.length <= 1) {
+        badgeText.setAttribute('y', '4');
+        const sepIdx = edge.protocol ? edge.label.indexOf(' · ') : -1;
+        if (edge.protocol && edge.label.length > 0) {
+          const protoPart = sepIdx > 0 ? edge.label.slice(0, sepIdx) : edge.label;
+          const restPart = sepIdx > 0 ? edge.label.slice(sepIdx) : '';
+          badgeText.replaceChildren();
+          const tProto = document.createElementNS(SVG_NS, 'tspan');
+          tProto.setAttribute('class', 'route-pill-proto');
+          tProto.textContent = protoPart;
+          badgeText.append(tProto);
+          if (restPart) badgeText.append(document.createTextNode(restPart));
+        } else {
+          badgeText.textContent = edge.label;
+        }
       } else {
-        badgeText.textContent = edge.label;
+        badgeText.removeAttribute('y');
+        badgeText.replaceChildren();
+        const firstY = Math.round((-((lines.length - 1) * WIRE_BADGE_LINE_HEIGHT) / 2 + 4) * 10) / 10;
+        lines.forEach((line, idx) => {
+          const tspan = document.createElementNS(SVG_NS, 'tspan');
+          tspan.setAttribute('x', '0');
+          tspan.setAttribute('y', String(Math.round((firstY + idx * WIRE_BADGE_LINE_HEIGHT) * 10) / 10));
+          if (idx === 0 && edge.protocol && line.length > 0) {
+            const sepIdx = line.indexOf(' · ');
+            if (sepIdx > 0 || line === edge.label) {
+              const protoPart = sepIdx > 0 ? line.slice(0, sepIdx) : line;
+              const restPart = sepIdx > 0 ? line.slice(sepIdx) : '';
+              const tProto = document.createElementNS(SVG_NS, 'tspan');
+              tProto.setAttribute('class', 'route-pill-proto');
+              tProto.textContent = protoPart;
+              tspan.append(tProto);
+              if (restPart) tspan.append(document.createTextNode(restPart));
+            } else {
+              tspan.textContent = line;
+            }
+          } else {
+            tspan.textContent = line;
+          }
+          badgeText!.append(tspan);
+        });
       }
     }
+    let bw = Math.round(edge.badgeWidth);
+    if (badgeText) {
+      try {
+        const bbox = badgeText.getBBox();
+        if (bbox.width > 0) {
+          bw = Math.max(WIRE_BADGE_MIN_WIDTH, Math.ceil(bbox.width) + WIRE_BADGE_PAD_X * 2);
+        }
+      } catch {
+        // Hidden/unmounted SVG: keep layout estimate.
+      }
+    }
+    badgeRect?.setAttribute('x', String(-Math.round(bw / 2)));
+    badgeRect?.setAttribute('y', String(-Math.round(bh / 2)));
+    badgeRect?.setAttribute('width', String(bw));
+    badgeRect?.setAttribute('height', String(bh));
     badge.setAttribute('transform', `translate(${edge.badgePos[0]}, ${edge.badgePos[1]})`);
   };
 
@@ -1667,7 +1720,7 @@ function ensureShapePlate(hit: HTMLElement, plateKind: string): SVGSVGElement {
 }
 
 function paintShapePlate(hit: HTMLElement, node: DiagramNode): void {
-  hit.style.padding = nodeShapeContentPadding(node.kind, node.shape, node.width, node.height);
+  hit.style.padding = nodeShapeContentPadding(node.kind, node.shape, node.width, node.height, app.doc.diagramKind);
   const cylinder = storeDrawsCylinder(node.kind, node.shape)
     ? cylinderPlate(node.width, node.height, storeDrawsBucket(node.kind, node.shape))
     : null;
@@ -1830,7 +1883,7 @@ function paintNode(wrapper: HTMLElement, node: DiagramNode): void {
   wrapper.style.setProperty('--nh', String(node.height));
   const hit = wrapper.querySelector<HTMLElement>('.node-select-hit');
   if (hit) {
-    const plateSig = `${node.kind}|${node.shape ?? ''}|${node.width}|${node.height}|${node.queue?.partitions ?? ''}`;
+    const plateSig = `${app.doc.diagramKind ?? ''}|${app.doc.direction}|${node.kind}|${node.shape ?? ''}|${node.width}|${node.height}|${node.queue?.partitions ?? ''}`;
     if (paintedNodePlate.get(wrapper) !== plateSig) {
       paintedNodePlate.set(wrapper, plateSig);
       paintShapePlate(hit, node);

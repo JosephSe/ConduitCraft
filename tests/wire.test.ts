@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { routeDiagramEdges } from '../src/core/layout.ts';
-import { flowScale, hopDelayMs, isAsyncWire, latenciesBetween, normalizeWireFields, wireLabelText } from '../src/core/wire.ts';
+import { flowScale, hopDelayMs, isAsyncWire, latenciesBetween, layoutWireBadge, normalizeWireFields, wireLabelText } from '../src/core/wire.ts';
 import { wireEndAngle, longestStraightRun } from '../src/core/wireGeom.ts';
 import { parseBlueprintJson, serializeBlueprintJson } from '../src/exporter/blueprintJson.ts';
 import { createBlankDocument, createNodeFromStencil } from '../src/templates/presets.ts';
@@ -223,5 +223,73 @@ describe('wireEndAngle (V4 MP2)', () => {
     assert.equal(longestStraightRun('M 0 0 L 200 0'), 200);
     assert.equal(Math.round(longestStraightRun('M 0 0 L 80 0 Q 100 0 100 20 L 100 260')), 240);
     assert.equal(longestStraightRun('M 0 0 C 80 0, 120 100, 200 100'), Math.hypot(200, 100));
+  });
+});
+
+describe('wire label capsule sizing and wrapping', () => {
+  it('sizes wire capsules snugly around text without dead side padding', () => {
+    const yes = layoutWireBadge('Yes');
+    assert.ok(yes.width < 45, `expected snug "Yes" width < 45, got ${yes.width}`);
+    assert.equal(yes.height, 22);
+
+    const long = layoutWireBadge('Yes - partial match or false positive');
+    assert.ok(long.width < 220, `expected snug long label width < 220, got ${long.width}`);
+    assert.equal(long.height, 22);
+    assert.deepEqual(long.lines, ['Yes - partial match or false positive']);
+  });
+
+  it('wraps long flowchart wire labels onto multiple lines instead of hiding them when longer than the wire', () => {
+    const doc = createBlankDocument();
+    doc.diagramKind = 'flowchart';
+    const a = createNodeFromStencil('flow-decision', 100, 100, 0);
+    const b = createNodeFromStencil('flow-step', 380, 116, 1);
+    a.id = 'a';
+    b.id = 'b';
+    doc.nodes = [a, b];
+    // Horizontal gap between right of a (296) and left of b (380) is 84px, much shorter than single-line width.
+    doc.edges = [
+      {
+        id: 'e1',
+        from: 'a',
+        to: 'b',
+        sourcePort: 'right',
+        targetPort: 'left',
+        tone: 'blue',
+        route: 'auto',
+        label: 'Yes - partial match or false positive',
+        animated: true,
+      },
+    ];
+    const [routed] = routeDiagramEdges(doc);
+    const single = layoutWireBadge('Yes - partial match or false positive');
+    assert.equal(routed.labelFits, true);
+    assert.ok((routed.badgeLines?.length ?? 0) >= 2, `expected multi-line wrap, got ${JSON.stringify(routed.badgeLines)}`);
+    assert.ok((routed.badgeWidth ?? 999) < single.width, `expected wrapped width < ${single.width}, got ${routed.badgeWidth}`);
+    assert.ok((routed.badgeHeight ?? 0) > 22, `expected wrapped height > 22, got ${routed.badgeHeight}`);
+  });
+
+  it('keeps ultra-tight architecture wire gaps quiet until hovered', () => {
+    const doc = createBlankDocument();
+    const a = createNodeFromStencil('service', 120, 200, 0);
+    const b = createNodeFromStencil('service', 392, 200, 1);
+    a.id = 'a';
+    b.id = 'b';
+    doc.nodes = [a, b];
+    // Gap is 392 - (120 + 222) = 50px.
+    doc.edges = [
+      {
+        id: 'e1',
+        from: 'a',
+        to: 'b',
+        sourcePort: 'right',
+        targetPort: 'left',
+        tone: 'blue',
+        route: 'auto',
+        label: 'A very descriptive pill label',
+        animated: true,
+      },
+    ];
+    const [routed] = routeDiagramEdges(doc);
+    assert.equal(routed.labelFits, false);
   });
 });

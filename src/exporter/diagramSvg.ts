@@ -15,7 +15,20 @@ import { describeDiagram } from '../core/describe';
 import type { DiagramDocument, DiagramNode, DiagramNotesCard, DiagramStyle, StreamTone, SelectionTarget } from '../types';
 import { relatedNodeIds, routeDiagramEdges } from '../core/layout';
 import { queueCardText, streamLanes } from '../core/queues';
-import { cylinderPlate, drawnShape, nodeShapePlate, pipePlate, queueDrawsPipe, sanitizeIconImage, storeDrawsBucket, storeDrawsCylinder } from '../core/nodeStyle';
+import {
+  WIRE_BADGE_LINE_HEIGHT,
+  WIRE_BADGE_PAD_Y,
+  WIRE_BADGE_SINGLE_HEIGHT,
+  WIRE_PROTOCOL_NAMES,
+  layoutWireBadge,
+} from '../core/wire';
+import { cylinderPlate, drawnShape, flowchartShapePadding, nodeShapePlate, pipePlate, queueDrawsPipe, sanitizeIconImage, storeDrawsBucket, storeDrawsCylinder } from '../core/nodeStyle';
+import {
+  FLOWCHART_TITLE_FONT_SIZE,
+  FLOWCHART_TITLE_FONT_WEIGHT,
+  FLOWCHART_TITLE_LINE_PX,
+  wrapFlowchartTitle,
+} from '../core/flowchartText';
 import { titleBlockSvg, type TitleBlock } from './titleBlock';
 import { ICON_STROKE, nodeIconShapes } from '../ui/icons';
 
@@ -87,6 +100,7 @@ const BLUEPRINT_DASH: Partial<Record<StreamTone, string>> = {
 };
 
 const SANS = 'ui-sans-serif, system-ui, sans-serif';
+const FLOWCHART_FONT = "'Instrument Sans', ui-sans-serif, system-ui, sans-serif";
 const MAP_FONT = "'Bricolage Grotesque', 'Instrument Sans', ui-sans-serif, system-ui, sans-serif";
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, monospace';
 
@@ -293,10 +307,23 @@ function flowchartPlate(
   opacityAttr: string,
 ): string {
   const cx = node.x + node.width / 2;
+  const pad = flowchartShapePadding(node.shape, node.width, node.height);
+  const maxW = Math.max(24, node.width - pad.left - pad.right - 3);
+  const lines = wrapFlowchartTitle(node.title, maxW);
+  const lineStep = FLOWCHART_TITLE_LINE_PX;
   const showSub = Boolean(node.subtitle) && node.height >= 68;
-  const titleY = node.y + node.height / 2 + (showSub ? -4 : 6);
+  const centerY = node.y + node.height / 2 - (showSub ? 8 : 0);
+  const firstY = Math.round((centerY - ((lines.length - 1) * lineStep) / 2 + 5) * 10) / 10;
+  const titleBody =
+    lines.length === 1
+      ? escapeXml(lines[0])
+      : lines
+          .map((line, idx) => `<tspan x="${cx}" y="${Math.round((firstY + idx * lineStep) * 10) / 10}">${escapeXml(line)}</tspan>`)
+          .join('');
+  const titleEl = `<text x="${cx}" y="${firstY}" text-anchor="middle" font-family="${FLOWCHART_FONT}" font-size="${FLOWCHART_TITLE_FONT_SIZE}" font-weight="${FLOWCHART_TITLE_FONT_WEIGHT}" fill="${pal.ink}">${titleBody}</text>`;
+  const subY = Math.round((firstY + (lines.length - 1) * lineStep + 16) * 10) / 10;
   const sub = showSub
-    ? `<text x="${cx}" y="${node.y + node.height / 2 + 16}" text-anchor="middle" font-family="${MAP_FONT}" font-size="12" fill="${pal.secondary}">${escapeXml(node.subtitle)}</text>`
+    ? `<text x="${cx}" y="${subY}" text-anchor="middle" font-family="${FLOWCHART_FONT}" font-size="12" fill="${pal.secondary}">${escapeXml(node.subtitle)}</text>`
     : '';
   const mark =
     node.shape === 'diamond' && !node.title.trim().endsWith('?')
@@ -306,7 +333,7 @@ function flowchartPlate(
     node.shape === 'card'
       ? `<rect x="${node.x + 5}" y="${node.y + 5}" width="${node.width - 10}" height="${node.height - 10}" rx="8" fill="none" stroke="${pal.border}" stroke-width="1"/>`
       : '';
-  return `<g${opacityAttr}>${nodeOutline(node, pal, isSelected, direction, isPrint)}${rule}${mark}<text x="${cx}" y="${titleY}" text-anchor="middle" font-family="${MAP_FONT}" font-size="17" font-weight="600" fill="${pal.ink}">${escapeXml(node.title)}</text>${sub}</g>`;
+  return `<g${opacityAttr}>${nodeOutline(node, pal, isSelected, direction, isPrint)}${rule}${mark}${titleEl}${sub}</g>`;
 }
 
 function nodeMarkup(
@@ -529,13 +556,38 @@ export function renderDiagramSvg(
 
       if (edge.label && edge.badgePos) {
         const [bx, by] = edge.badgePos;
-        const fullText = edge.protocol ? `${edge.protocol} · ${edge.label}` : edge.label;
-        const w = edge.badgeWidth ?? monoWidth(fullText, 11) + 20;
-        const textContent = edge.protocol
-          ? `<tspan font-family="${MONO}" font-weight="500" fill="${color}">${escapeXml(edge.protocol)}</tspan> · ${escapeXml(edge.label)}`
-          : escapeXml(edge.label);
+        const lines = edge.badgeLines && edge.badgeLines.length > 0 ? edge.badgeLines : [edge.label];
+        const fallback = layoutWireBadge(edge.label);
+        const w = Math.round(edge.badgeWidth ?? fallback.width);
+        const h = Math.round(
+          edge.badgeHeight ??
+            (lines.length <= 1 ? WIRE_BADGE_SINGLE_HEIGHT : lines.length * WIRE_BADGE_LINE_HEIGHT + WIRE_BADGE_PAD_Y * 2),
+        );
+        const formatLine = (line: string, isFirst: boolean): string => {
+          if (isFirst && edge.protocol) {
+            const protoName = WIRE_PROTOCOL_NAMES[edge.protocol];
+            if (line === protoName || line.startsWith(`${protoName} · `)) {
+              const rest = line.slice(protoName.length);
+              return `<tspan font-family="${MONO}" font-weight="500" fill="${color}">${escapeXml(protoName)}</tspan>${escapeXml(rest)}`;
+            }
+          }
+          return escapeXml(line);
+        };
+        const textEl =
+          lines.length <= 1
+            ? `<text x="${bx}" y="${by + 4}" text-anchor="middle" font-family="${SANS}" font-size="11" font-weight="500" fill="${pal.ink}">${formatLine(lines[0], true)}</text>`
+            : (() => {
+                const firstY = by - ((lines.length - 1) * WIRE_BADGE_LINE_HEIGHT) / 2 + 4;
+                const spans = lines
+                  .map(
+                    (line, idx) =>
+                      `<tspan x="${bx}" y="${Math.round((firstY + idx * WIRE_BADGE_LINE_HEIGHT) * 10) / 10}">${formatLine(line, idx === 0)}</tspan>`,
+                  )
+                  .join('');
+                return `<text text-anchor="middle" font-family="${SANS}" font-size="11" font-weight="500" fill="${pal.ink}">${spans}</text>`;
+              })();
         edgeLabels.push(
-          `<g${wireOpacity}><rect x="${bx - w / 2}" y="${by - 11}" width="${w}" height="22" rx="7" fill="${pal.surface}" stroke="${pal.border}" stroke-width="1"/><text x="${bx}" y="${by + 4}" text-anchor="middle" font-family="${SANS}" font-size="11" font-weight="500" fill="${pal.ink}">${textContent}</text></g>`,
+          `<g${wireOpacity}><rect x="${bx - w / 2}" y="${by - h / 2}" width="${w}" height="${h}" rx="7" fill="${pal.surface}" stroke="${pal.border}" stroke-width="1"/>${textEl}</g>`,
         );
       }
       const isBoth = edge.flow === 'both';

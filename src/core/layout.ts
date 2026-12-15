@@ -2,7 +2,7 @@ import { flowchartNodeSize } from './diagramKind';
 import { nodeShapeFrame, storeDrawsCylinder } from './nodeStyle';
 import { notesCardHeight, notesCardWidth } from './notesSize';
 import { computePortOffsets, type PortSpreadEnd } from './portSpread';
-import { wireLabelText } from './wire';
+import { WIRE_BADGE_MIN_WRAP_WIDTH, WIRE_BADGE_SINGLE_HEIGHT, layoutWireBadge, wireLabelText } from './wire';
 import { longestStraightRun } from './wireGeom';
 import type {
   DiagramDocument,
@@ -51,7 +51,13 @@ const LEGACY_STORE_HEIGHT = 172;
 
 /** The box a node is laid out in. Flowchart diamonds stay the wide rhombus; architecture diamonds grow for the label. */
 export function placedNodeSize(node: DiagramNode, diagramKind?: DiagramKind): { width: number; height: number } {
-  if (diagramKind === 'flowchart') return flowchartNodeSize(node.shape);
+  if (diagramKind === 'flowchart') {
+    const base = flowchartNodeSize(node.shape);
+    if (node.width > 0 && node.height > 0 && (node.width !== base.width || node.height !== base.height)) {
+      return { width: node.width, height: node.height };
+    }
+    return flowchartNodeSize(node.shape, node.title);
+  }
   return nodeShapeFrame(getNodeDimensions(node.kind), node.shape);
 }
 
@@ -307,7 +313,7 @@ export function routeDiagramEdges(doc: DiagramDocument): RoutedDiagramEdge[] {
 
         const [scx, scy] = getNodeCenter(src);
         const [dcx, dcy] = getNodeCenter(dst);
-        const badgeWidth = e.label ? Math.max(88, Math.round(e.label.length * 7.6 + 26)) : undefined;
+        const badgeWidth = e.label ? layoutWireBadge(e.label).width : undefined;
         const lane = laneInfo.get(e.id) || { index: 0, count: 1 };
 
         // Helper for bottom U-channel ("Under U-Loop")
@@ -701,7 +707,7 @@ export function routeDiagramEdges(doc: DiagramDocument): RoutedDiagramEdge[] {
   let routed = routeAll();
   if (autoSides.size > 0 && spreadPorts()) routed = routeAll();
 
-  return finalizeRoutes(routed, laneInfo);
+  return finalizeRoutes(routed, laneInfo, doc.diagramKind);
 }
 
 /**
@@ -710,6 +716,7 @@ export function routeDiagramEdges(doc: DiagramDocument): RoutedDiagramEdge[] {
 function finalizeRoutes(
   routed: RoutedDiagramEdge[],
   laneInfo: Map<string, { index: number; count: number }>,
+  diagramKind?: DiagramKind,
 ): RoutedDiagramEdge[] {
   const out = routed.map((edge): RoutedDiagramEdge => {
     let next = edge;
@@ -762,35 +769,46 @@ function finalizeRoutes(
   // 3. Move each badge onto its drawn wire (the lane offset shifts the whole wire), then nudge overlapping
   //    badges apart. A badge first slides along its own wire so it stays on it; only when the wire has no room
   //    left does it step off sideways. badgePos ends up in drawn coordinates, so renderers place it as is.
-  const placed: Array<{ x: number; y: number; w: number }> = [];
-  const clashes = (x: number, y: number, w: number) =>
-    placed.some((p) => Math.abs(p.x - x) < (p.w + w) / 2 + 6 && Math.abs(p.y - y) < 30);
+  const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
+  const clashes = (x: number, y: number, w: number, h: number) =>
+    placed.some((p) => Math.abs(p.x - x) < (p.w + w) / 2 + 6 && Math.abs(p.y - y) < (p.h + h) / 2 + 8);
   // A label the user dragged keeps its spot, offset from where it would sit; the others make room around it.
   const ordered = [...out.filter((e) => e.labelOffset), ...out.filter((e) => !e.labelOffset)];
   for (const edge of ordered) {
-    if (!edge.badgePos || !edge.badgeWidth) continue;
-    edge.labelFits = Boolean(edge.labelOffset) || longestStraightRun(edge.pathD) >= edge.badgeWidth + 24;
+    if (!edge.badgePos || !edge.label) continue;
+    const run = longestStraightRun(edge.pathD);
+    const availableW = Math.max(0, run - 16);
+    const single = layoutWireBadge(edge.label);
+    const badge =
+      run > 0 && !edge.labelOffset && single.width > availableW
+        ? layoutWireBadge(edge.label, Math.max(WIRE_BADGE_MIN_WRAP_WIDTH, availableW))
+        : single;
+    edge.badgeLines = badge.lines;
+    edge.badgeWidth = badge.width;
+    edge.badgeHeight = badge.height;
+    edge.labelFits = diagramKind === 'flowchart' || Boolean(edge.labelOffset) || run >= badge.width + 24;
     const off = edge.laneOffset || [0, 0];
     const baseX = edge.badgePos[0] + off[0];
     const baseY = edge.badgePos[1] + off[1];
-    const w = edge.badgeWidth;
+    const w = badge.width;
+    const h = badge.height || WIRE_BADGE_SINGLE_HEIGHT;
     edge.labelAnchor = [Math.round(baseX), Math.round(baseY)];
     if (edge.labelOffset) {
       const pos: [number, number] = [Math.round(baseX + edge.labelOffset[0]), Math.round(baseY + edge.labelOffset[1])];
-      placed.push({ x: pos[0], y: pos[1], w });
+      placed.push({ x: pos[0], y: pos[1], w, h });
       edge.badgePos = pos;
       continue;
     }
     let bx = baseX;
     let by = baseY;
-    if (clashes(bx, by, w)) {
+    if (clashes(bx, by, w, h)) {
       let found = false;
       // Slide along the wire's main axis, keeping the badge within the wire's span.
       const dx = edge.endPoint[0] - edge.startPoint[0];
       const dy = edge.endPoint[1] - edge.startPoint[1];
       const horizontal = Math.abs(dx) >= Math.abs(dy);
       const along = horizontal ? 0 : 1;
-      const half = horizontal ? w / 2 + 8 : 21;
+      const half = horizontal ? w / 2 + 8 : h / 2 + 10;
       const lo = Math.min(edge.startPoint[along], edge.endPoint[along]) + off[along] + half;
       const hi = Math.max(edge.startPoint[along], edge.endPoint[along]) + off[along] - half;
       const step = horizontal ? 24 : 16;
@@ -801,7 +819,7 @@ function finalizeRoutes(
           if (pos < lo || pos > hi) continue;
           const cx = along === 0 ? pos : baseX;
           const cy = along === 0 ? baseY : pos;
-          if (!clashes(cx, cy, w)) {
+          if (!clashes(cx, cy, w, h)) {
             bx = cx;
             by = cy;
             found = true;
@@ -816,7 +834,7 @@ function finalizeRoutes(
         for (const sign of [outward, -outward]) {
           const cx = horizontal ? baseX : baseX + sign * d;
           const cy = horizontal ? baseY + sign * d : baseY;
-          if (!clashes(cx, cy, w)) {
+          if (!clashes(cx, cy, w, h)) {
             bx = cx;
             by = cy;
             found = true;
@@ -825,7 +843,7 @@ function finalizeRoutes(
         }
       }
     }
-    placed.push({ x: bx, y: by, w });
+    placed.push({ x: bx, y: by, w, h });
     edge.badgePos = [Math.round(bx), Math.round(by)];
   }
 

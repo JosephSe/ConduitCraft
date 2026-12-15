@@ -13,6 +13,91 @@ export const WIRE_PROTOCOL_NAMES: Record<WireProtocol, string> = {
   custom: 'Custom',
 };
 
+export const WIRE_BADGE_PAD_X = 7;
+export const WIRE_BADGE_PAD_Y = 5;
+export const WIRE_BADGE_LINE_HEIGHT = 14;
+export const WIRE_BADGE_SINGLE_HEIGHT = 22;
+export const WIRE_BADGE_MIN_WIDTH = 28;
+export const WIRE_BADGE_MIN_WRAP_WIDTH = 72;
+
+/** Proportional advance-width estimate (px) for 11px weight-500 condensed Instrument Sans wire pills. */
+export function estimateWireLabelWidth(text: string): number {
+  let width = 0;
+  for (const ch of text) {
+    if (ch === ' ') width += 2.7;
+    else if ("iltfrjI1.,:;!'|-·".includes(ch)) width += 3.2;
+    else if ('mwMW@%'.includes(ch)) width += 7.8;
+    else if (ch >= 'A' && ch <= 'Z') width += 6.3;
+    else width += 5.3;
+  }
+  return width * 1.04;
+}
+
+/** Word-wrap a wire label to `maxTextWidth`, preserving deliberate newline breaks without truncating. */
+export function wrapWireLabel(text: string, maxTextWidth: number): string[] {
+  const limit = Math.max(36, maxTextWidth);
+  const paragraphs = text.split(/\r?\n/);
+  const lines: string[] = [];
+  for (const para of paragraphs) {
+    const words = para.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      if (paragraphs.length > 1) lines.push('');
+      continue;
+    }
+    let current = '';
+    for (const word of words) {
+      if (!current) {
+        if (estimateWireLabelWidth(word) <= limit) {
+          current = word;
+          continue;
+        }
+        let chunk = '';
+        for (const ch of word) {
+          if (chunk && estimateWireLabelWidth(chunk + ch) > limit) {
+            lines.push(chunk);
+            chunk = ch;
+          } else {
+            chunk += ch;
+          }
+        }
+        current = chunk;
+        continue;
+      }
+      const candidate = `${current} ${word}`;
+      if (estimateWireLabelWidth(candidate) <= limit) {
+        current = candidate;
+      } else {
+        lines.push(current);
+        current = word;
+      }
+    }
+    if (current) lines.push(current);
+  }
+  return lines.length > 0 ? lines : [''];
+}
+
+/** Measure and wrap a wire badge so its capsule hugs the text tightly with no excess side space. */
+export function layoutWireBadge(
+  label: string,
+  maxCapsuleWidth?: number,
+): { lines: string[]; width: number; height: number } {
+  const singleW = Math.max(WIRE_BADGE_MIN_WIDTH, Math.ceil(estimateWireLabelWidth(label)) + WIRE_BADGE_PAD_X * 2);
+  const hasNewline = /[\r\n]/.test(label);
+  if (!hasNewline && (maxCapsuleWidth === undefined || maxCapsuleWidth <= 0 || singleW <= maxCapsuleWidth)) {
+    return { lines: [label], width: singleW, height: WIRE_BADGE_SINGLE_HEIGHT };
+  }
+  const targetCapsuleW = Math.max(WIRE_BADGE_MIN_WRAP_WIDTH, maxCapsuleWidth ?? singleW);
+  const maxTextW = Math.max(40, targetCapsuleW - WIRE_BADGE_PAD_X * 2);
+  const lines = wrapWireLabel(label, maxTextW);
+  if (lines.length <= 1 && !hasNewline) {
+    return { lines: [label], width: singleW, height: WIRE_BADGE_SINGLE_HEIGHT };
+  }
+  const maxLineW = Math.max(...lines.map((line) => estimateWireLabelWidth(line)), 0);
+  const width = Math.max(WIRE_BADGE_MIN_WIDTH, Math.ceil(maxLineW) + WIRE_BADGE_PAD_X * 2);
+  const height = lines.length <= 1 ? WIRE_BADGE_SINGLE_HEIGHT : lines.length * WIRE_BADGE_LINE_HEIGHT + WIRE_BADGE_PAD_Y * 2;
+  return { lines, width, height };
+}
+
 /** The text on a wire's chip: the protocol as a prefix, then the label ("gRPC · charge card"). */
 export function wireLabelText(edge: Pick<DiagramEdge, 'label' | 'protocol'>): string {
   const label = edge.label ?? '';
