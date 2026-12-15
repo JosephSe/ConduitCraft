@@ -255,11 +255,17 @@ test('flowchart labels scale cleanly across all zoom & LoD thresholds without ar
     const m = await measureRenderedFlowchart(page);
     expect(m.lod).toBe(lod);
     for (const item of m.items) {
-      expect(item.fontSize, `${item.title} @ ${scale}`).toBe('14px');
+      expect(item.fontFamily, `${item.title} @ ${scale}`).toContain('Instrument Sans');
       expect(item.fontWeight, `${item.title} @ ${scale}`).toBe('500');
-      expect(item.lineHeight, `${item.title} @ ${scale}`).toBe('16.8px');
-      expect(item.webkitLineClamp, `${item.title} @ ${scale}`).toBe('none');
-      expect(item.issues, `${item.title} @ ${scale}`).toEqual([]);
+      if (scale < 0.98) {
+        const expectedSize = Math.min(34, Math.max(14, 13 / scale));
+        expect(Math.abs(parseFloat(item.fontSize) - expectedSize), `${item.title} @ ${scale}`).toBeLessThanOrEqual(0.5);
+      } else {
+        expect(item.fontSize, `${item.title} @ ${scale}`).toBe('14px');
+        expect(item.lineHeight, `${item.title} @ ${scale}`).toBe('16.8px');
+        expect(item.webkitLineClamp, `${item.title} @ ${scale}`).toBe('none');
+        expect(item.issues, `${item.title} @ ${scale}`).toEqual([]);
+      }
     }
   }
 });
@@ -593,4 +599,36 @@ test('flowchart wire capsules hug their text without dead space and wrap multi-l
   expect(shortExportTspans).toBeGreaterThanOrEqual(2);
 
   await context.close();
+});
+
+test('flowchart component and frame titles both enlarge at low LoD zoom', async ({ page }) => {
+  const mmd = `flowchart TD
+  subgraph Auth["Authentication"]
+    a(["Start"]) -->|Yes| b{"Valid?"}
+  end`;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.locator('#canvas-viewport')).toBeVisible();
+  await dropFile(page, 'frame-zoom.mmd', mmd);
+  await expect(page.locator('html')).toHaveAttribute('data-diagram-kind', 'flowchart');
+  await expect(page.locator('.frame-title-bar')).toHaveCount(1);
+  await clearSelection(page);
+
+  for (const scale of [0.4, 0.5, 0.55, 0.65, 0.75, 0.85, 1.0, 1.25]) {
+    await setExactCanvasZoom(page, scale);
+    const measured = await page.evaluate(() => {
+      const bar = document.querySelector<HTMLElement>('.frame-title-bar')!;
+      const nodeTitle = document.querySelector<HTMLElement>('.node-title')!;
+      const barCs = getComputedStyle(bar);
+      const nodeCs = getComputedStyle(nodeTitle);
+      return {
+        barFontSize: parseFloat(barCs.fontSize),
+        nodeFontSize: parseFloat(nodeCs.fontSize),
+      };
+    });
+    const expectedBar = Math.min(34, Math.max(12, 12 / scale));
+    const expectedNode = Math.min(34, Math.max(14, 13 / scale));
+    expect(Math.abs(measured.barFontSize - expectedBar), `frame fontSize @ ${scale}`).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(measured.nodeFontSize - expectedNode), `node fontSize @ ${scale}`).toBeLessThanOrEqual(0.5);
+  }
 });

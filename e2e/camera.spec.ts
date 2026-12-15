@@ -109,6 +109,7 @@ test('wheel zoom is proportional to how far the wheel moved', { tag: '@quick' },
   await zoomInTo(page, 95);
   await overCanvas(page);
 
+  await page.keyboard.down('Meta');
   const base = await zoomPercent(page);
   await page.mouse.wheel(0, -100); // one mouse-wheel notch: about +8%
   await expect.poll(() => zoomPercent(page)).toBeGreaterThan(base * 1.05);
@@ -123,6 +124,7 @@ test('wheel zoom is proportional to how far the wheel moved', { tag: '@quick' },
   await page.mouse.wheel(0, 5000); // a hard flick is capped, not a leap
   await expect.poll(() => zoomPercent(page)).toBeLessThan(beforeFlick);
   expect((await zoomPercent(page)) / beforeFlick).toBeGreaterThan(0.88);
+  await page.keyboard.up('Meta');
 });
 
 test('a pinch (ctrl+wheel) zooms faster than the same wheel delta without it', async ({ page }) => {
@@ -131,7 +133,9 @@ test('a pinch (ctrl+wheel) zooms faster than the same wheel delta without it', a
   await overCanvas(page);
 
   const base = await zoomPercent(page);
+  await page.keyboard.down('Meta');
   await page.mouse.wheel(0, -5);
+  await page.keyboard.up('Meta');
   await page.waitForTimeout(150);
   const plain = (await zoomPercent(page)) / base;
 
@@ -145,16 +149,21 @@ test('a pinch (ctrl+wheel) zooms faster than the same wheel delta without it', a
   expect(pinch).toBeGreaterThan(1.03);
 });
 
-test('scrolling sideways pans without changing the zoom', async ({ page }) => {
+test('scrolling sideways or up/down pans without changing the zoom', async ({ page }) => {
   await loadShowcase(page);
   await zoomInTo(page, 70);
   const id = await nodeNearCentre(page);
   const zoom = await zoomPercent(page);
   const x0 = await nodeScreenX(page, id);
+  const y0 = (await offsetFromCentre(page, id)).y;
   await overCanvas(page);
 
   await page.mouse.wheel(120, 0);
   await expect.poll(async () => x0 - (await nodeScreenX(page, id))).toBeGreaterThan(80);
+  expect(await zoomPercent(page)).toBe(zoom);
+
+  await page.mouse.wheel(0, 120);
+  await expect.poll(async () => y0 - (await offsetFromCentre(page, id)).y).toBeGreaterThan(80);
   expect(await zoomPercent(page)).toBe(zoom);
 });
 
