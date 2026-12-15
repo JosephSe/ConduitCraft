@@ -30,7 +30,8 @@ import {
   wrapFlowchartTitle,
 } from '../core/flowchartText';
 import { titleBlockSvg, type TitleBlock } from './titleBlock';
-import { ICON_STROKE, nodeIconShapes } from '../ui/icons';
+import { FLOWCHART_MARKER_BY_ID } from '../core/diagramKind';
+import { ICON_STROKE, flowchartMarkerShapes, nodeIconShapes } from '../ui/icons';
 
 export type SvgScheme = 'light' | 'dark';
 
@@ -298,6 +299,36 @@ function actorMarkup(node: DiagramNode, pal: Palette): string {
   return `${figure}<rect x="${cx - w / 2}" y="${captionY - 16}" width="${w}" height="${node.subtitle ? 36 : 24}" rx="10" fill="${pal.surface}" stroke="${pal.border}"/><text x="${cx}" y="${captionY}" text-anchor="middle" font-family="${SANS}" font-size="15" font-weight="700" fill="${pal.ink}">${caption}</text>${role}`;
 }
 
+function flowchartMarkersSvg(node: DiagramNode, pal: Palette, isPrint: boolean): string {
+  const markers = node.markers;
+  if (!markers?.length) return '';
+  const size = 22;
+  const gap = 3;
+  const topOffset = node.shape === 'diamond' ? 4 : -11;
+  const rightOffset =
+    node.shape === 'pill' || node.shape === 'diamond'
+      ? 14
+      : node.shape === 'hexagon'
+        ? 18
+        : node.shape === 'trapezoid'
+          ? 12
+          : 8;
+  const totalW = markers.length * size + (markers.length - 1) * gap;
+  const startX = node.x + node.width - rightOffset - totalW;
+  const by = node.y + topOffset;
+  const bg = isPrint ? '#ffffff' : pal.surface;
+  return markers
+    .map((marker, idx) => {
+      const meta = FLOWCHART_MARKER_BY_ID[marker];
+      if (!meta) return '';
+      const tone = isPrint ? pal.ink : pal.tone[meta.tone] || pal.ink;
+      const stroke = isPrint ? pal.border : mix(tone, pal.border, 0.55);
+      const bx = startX + idx * (size + gap);
+      return `<g><circle cx="${bx + 11}" cy="${by + 11}" r="11" fill="${bg}" stroke="${stroke}" stroke-width="1.5"/><g transform="translate(${bx + 5} ${by + 5}) scale(0.5)" fill="none" stroke="${tone}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">${flowchartMarkerShapes(marker)}</g></g>`;
+    })
+    .join('');
+}
+
 function flowchartPlate(
   node: DiagramNode,
   pal: Palette,
@@ -333,7 +364,7 @@ function flowchartPlate(
     node.shape === 'card'
       ? `<rect x="${node.x + 5}" y="${node.y + 5}" width="${node.width - 10}" height="${node.height - 10}" rx="8" fill="none" stroke="${pal.border}" stroke-width="1"/>`
       : '';
-  return `<g${opacityAttr}>${nodeOutline(node, pal, isSelected, direction, isPrint)}${rule}${mark}${titleEl}${sub}</g>`;
+  return `<g${opacityAttr}>${nodeOutline(node, pal, isSelected, direction, isPrint)}${rule}${mark}${titleEl}${sub}${flowchartMarkersSvg(node, pal, isPrint)}</g>`;
 }
 
 function nodeMarkup(

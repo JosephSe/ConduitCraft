@@ -8,7 +8,8 @@ import { queueCardText, streamLanes } from '../core/queues';
 import { describeDiagram } from '../core/describe';
 import { getNotesItemIconMeta } from '../types';
 import { getAdjacencyLists, getEffectiveSimulations, relatedNodeIds, routeDiagramEdges } from '../core/layout';
-import { renderHumanOutlineMarkup, renderIconMarkup } from '../ui/icons';
+import { renderFlowchartMarkerMarkup, renderHumanOutlineMarkup, renderIconMarkup } from '../ui/icons';
+import { FLOWCHART_MARKER_BY_ID } from '../core/diagramKind';
 import { normalizeBrand } from '../core/brand';
 import {
   nodeShapeContentPadding,
@@ -93,7 +94,7 @@ function nodeBoxStyle(node: DiagramNode, diagramKind?: DiagramKind): string {
   return `--nx: ${node.x}; --ny: ${node.y}; --nw: ${node.width}; --nh: ${node.height}${pad}`;
 }
 
-function renderNodeBadges(node: DiagramNode, options?: StandaloneHtmlOptions): string {
+function renderNodeBadges(node: DiagramNode, options?: StandaloneHtmlOptions, flowchart = false): string {
   let html = '';
   const target = node.child ? options?.levels?.childKey(node.id) : undefined;
   if (target !== undefined) {
@@ -112,6 +113,17 @@ function renderNodeBadges(node: DiagramNode, options?: StandaloneHtmlOptions): s
   }
   if (node.comment) {
     html += `<span class="node-comment-badge" title="${escapeHtml(node.comment)}"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>`;
+  }
+  if (flowchart && node.markers?.length) {
+    const badges = node.markers
+      .map((marker) => {
+        const meta = FLOWCHART_MARKER_BY_ID[marker];
+        if (!meta) return '';
+        const tip = `${meta.label} — ${meta.description}`;
+        return `<span class="node-flow-marker" data-marker="${escapeHtml(marker)}" data-tone="${escapeHtml(meta.tone)}" role="img" aria-label="${escapeHtml(meta.label)}: ${escapeHtml(meta.description)}" title="${escapeHtml(tip)}">${renderFlowchartMarkerMarkup(marker, 12)}</span>`;
+      })
+      .join('');
+    if (badges) html += `<span class="node-flow-markers">${badges}</span>`;
   }
   return html;
 }
@@ -139,7 +151,7 @@ function renderExportedNode(
   const shape = nodeShapeAttr(node, flowchart) + (node.external ? ' data-external="true"' : '');
   const box = nodeBoxStyle(node, flowchart ? 'flowchart' : 'architecture') + (zIndex !== undefined ? `; z-index: ${zIndex}` : '');
   const plate = nodePlateMarkup(node, direction);
-  const badges = renderNodeBadges(node, options);
+  const badges = renderNodeBadges(node, options, flowchart);
   if (node.kind === 'actor') {
     return `
       <button type="button" class="arch-node${stateCls}" data-node="${escapeHtml(node.id)}" data-kind="actor" data-accent="${escapeHtml(node.accent)}"${shape} aria-pressed="${pressed}" style="${box}">

@@ -1,0 +1,58 @@
+@layer stage {
+  [data-diagram-kind="flowchart"] .node-flow-markers {
+    position: absolute;
+    top: -11px;
+    right: 8px;
+    z-index: 6;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    pointer-events: auto;
+  }
+  [data-diagram-kind="flowchart"] .arch-node[data-shape="pill"] .node-flow-markers { right: 14px; }
+  [data-diagram-kind="flowchart"] .arch-node[data-shape="hexagon"] .node-flow-markers { right: 18px; }
+  [data-diagram-kind="flowchart"] .arch-node[data-shape="trapezoid"] .node-flow-markers { right: 12px; }
+  [data-diagram-kind="flowchart"] .arch-node[data-shape="diamond"] .node-flow-markers { top: 4px; right: 14px; }
+  [data-diagram-kind="flowchart"] .node-flow-marker {
+    inline-size: 22px;
+    block-size: 22px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--cc-sheet);
+    border: 1.5px solid color-mix(in oklab, var(--t, var(--cc-ink-2)) 55%, var(--cc-hair-2));
+    color: var(--t, var(--cc-ink-2));
+    box-shadow: var(--cc-shadow-1);
+    transition: transform 0.14s ease;
+  }
+  [data-diagram-kind="flowchart"] .node-flow-marker:hover { transform: scale(1.08); }
+}
+
+@layer inspector {
+  .flow-marker-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .flow-marker-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    block-size: 28px;
+    padding-inline: 0.55rem;
+    border-radius: 999px;
+    border: 1px solid var(--cc-hair-2);
+    background: var(--cc-sheet);
+    color: var(--cc-ink-2);
+    font: 500 0.75rem/1 var(--cc-font-sans);
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s, color 0.12s;
+  }
+  .flow-marker-chip svg { color: var(--t, var(--cc-ink-2)); flex: none; }
+  .flow-marker-chip:hover { border-color: var(--t, var(--cc-ink-3)); color: var(--cc-ink); }
+  .flow-marker-chip[aria-pressed="true"] {
+    border-color: var(--t, var(--cc-ink));
+    background: color-mix(in oklab, var(--t, var(--cc-ink)) 14%, var(--cc-sheet));
+    color: var(--cc-ink);
+    font-weight: 600;
+  }
+}
+
+#stage-world[data-lod="low"] .node-flow-markers { display: none; }
