@@ -41,7 +41,22 @@ export function toggleFlowchartMarker(
   return next.length ? next : undefined;
 }
 
-export const FLOWCHART_SHAPES = ['pill', 'rounded', 'diamond', 'trapezoid', 'hexagon', 'card'] as const;
+export const FLOWCHART_SHAPES = [
+  'pill',
+  'rounded',
+  'diamond',
+  'parallelogram',
+  'circle',
+  'offpage',
+  'card',
+  'document',
+  'cylinder',
+  'hexagon',
+  'delay',
+  'manual-input',
+  'trapezoid',
+  'asymmetric',
+] as const;
 
 export type FlowchartShape = (typeof FLOWCHART_SHAPES)[number];
 
@@ -49,9 +64,17 @@ export const FLOWCHART_SHAPE_LABELS: Record<FlowchartShape, string> = {
   pill: 'Start / End',
   rounded: 'Step',
   diamond: 'Decision',
-  trapezoid: 'Input / Output',
-  hexagon: 'Wait / Event',
+  parallelogram: 'Input / Output',
+  circle: 'Connector',
+  offpage: 'Off-page connector',
   card: 'Subflow',
+  document: 'Document',
+  cylinder: 'Database',
+  hexagon: 'Wait / Event',
+  delay: 'Delay',
+  'manual-input': 'Manual input',
+  trapezoid: 'Manual operation',
+  asymmetric: 'Display / Flag',
 };
 
 export function diagramKindOf(doc: { diagramKind?: DiagramKind } | null | undefined): DiagramKind {
@@ -61,17 +84,27 @@ export function diagramKindOf(doc: { diagramKind?: DiagramKind } | null | undefi
 function baseFlowchartNodeSize(shape: NodeShape | undefined): { width: number; height: number } {
   switch (shape) {
     case 'pill':
-    case 'circle':
       return { width: 156, height: 52 };
+    case 'circle':
+      return { width: 68, height: 68 };
+    case 'offpage':
+      return { width: 84, height: 68 };
     case 'diamond':
       return { width: 196, height: 104 };
-    case 'trapezoid':
-    case 'asymmetric':
-      return { width: 196, height: 72 };
+    case 'document':
+      return { width: 196, height: 76 };
+    case 'cylinder':
+      return { width: 164, height: 80 };
     case 'hexagon':
       return { width: 188, height: 72 };
+    case 'delay':
+      return { width: 180, height: 68 };
     case 'card':
       return { width: 204, height: 76 };
+    case 'parallelogram':
+    case 'trapezoid':
+    case 'asymmetric':
+    case 'manual-input':
     default:
       return { width: 196, height: 72 };
   }

@@ -136,13 +136,19 @@ function paintDiagramKind(): void {
 export function renderAll(rebuildInspector = true): void {
   paintDiagramKind();
   const workspaceEl = document.getElementById('workspace');
-  const style = (app.levelRoot ?? app.doc).style;
+  const rootDoc = app.levelRoot ?? app.doc;
+  const style = rootDoc.style;
+  const showShadows = rootDoc.showShadows !== false;
   if (workspaceEl) {
     if (style) workspaceEl.dataset.style = style;
     else delete workspaceEl.dataset.style;
+    if (!showShadows) workspaceEl.dataset.shadows = 'off';
+    else delete workspaceEl.dataset.shadows;
   }
   const styleSelect = document.getElementById('view-style') as HTMLSelectElement | null;
   if (styleSelect) styleSelect.value = style ?? '';
+  const shadowsChk = document.getElementById('view-shadows') as HTMLInputElement | null;
+  if (shadowsChk) shadowsChk.checked = showShadows;
   invalidateChaos();
   invalidateInsights();
   const isEmpty = app.doc.nodes.length === 0 && app.doc.zones.length === 0 && app.doc.notesCards.length === 0;

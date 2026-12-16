@@ -281,6 +281,7 @@ export function parseBlueprintJson(text: string): BlueprintJsonResult {
   if (insights) doc.insights = insights;
   const style = normalizeStyle(source.style);
   if (style) doc.style = style;
+  if (source.showShadows === false) doc.showShadows = false;
   for (const sim of doc.simulations) {
     const budget = normalizeBudgetMs(sim.budgetMs);
     if (budget === undefined) delete sim.budgetMs;

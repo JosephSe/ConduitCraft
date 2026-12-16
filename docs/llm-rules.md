@@ -206,6 +206,12 @@ Important rules:
 | `asymmetric` | A flag or banner shape, such as Mermaid's `>text]`; good for planned or optional pieces. |
 | `trapezoid` | A trapezoid. A `balancer` is drawn as one without setting it. |
 | `bucket` | Object storage. Use only with `kind: store`. |
+| `parallelogram` | A slanted box for input/output steps. |
+| `offpage` | A home-plate pentagon for an off-page flowchart connector. |
+| `document` | A rectangle with a wavy bottom edge for a document or report. |
+| `cylinder` | A cylinder/drum outline (automatic on `kind: store`). |
+| `delay` | A D-shaped pill for a timed delay or wait. |
+| `manual-input` | A sloped-top box for manual data entry. |
 
 A `store` is drawn as a cylinder and a `queue` as a pipe, without setting a shape.
 

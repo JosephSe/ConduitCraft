@@ -8,7 +8,7 @@ import '../styles/composer.css';
 import { looksLikeChain } from '../core/flowBranch';
 import { applyBuild, planBuild } from '../core/quickBuild';
 import { TONE_CSS } from '../shared/tones';
-import { FLOWCHART_STENCILS, findFlowchartStencil, findStencil } from '../templates/presets';
+import { FLOWCHART_DOCK_IDS, FLOWCHART_STENCILS, findFlowchartStencil, findStencil } from '../templates/presets';
 import { renderCutoutMarkup, CUTOUT_HEIGHT, CUTOUT_WIDTH } from '../ui/cutout';
 import { announce } from './a11y';
 import { arm, disarm, setFavourite } from './dock';
@@ -107,7 +107,14 @@ function runChain(raw: string): void {
 function catalogGroups(): Array<{ label: string; items: Item[] }> {
   if (openKind() !== 'flowchart') return GROUPS;
   const structure = GROUPS[GROUPS.length - 1];
-  return [{ label: 'Flowchart', items: FLOWCHART_STENCILS.map((s) => ({ id: s.id })) }, structure];
+  const primarySet = new Set<string>(FLOWCHART_DOCK_IDS);
+  const primary = FLOWCHART_STENCILS.filter((s) => primarySet.has(s.id)).map((s) => ({ id: s.id }));
+  const more = FLOWCHART_STENCILS.filter((s) => !primarySet.has(s.id)).map((s) => ({ id: s.id }));
+  return [
+    { label: 'Flowchart', items: primary },
+    { label: 'More shapes', items: more },
+    structure,
+  ];
 }
 let input: HTMLInputElement | null = null;
 let listEl: HTMLElement | null = null;

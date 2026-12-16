@@ -7,11 +7,16 @@ import {
   cylinderPlate,
   flowchartShapePadding,
   nodeShapeContentPadding,
+  nodeShapePlate,
   normalizeNodeShape,
+  renderNodeShapePlate,
   sanitizeIconImage,
+  storeDrawsCylinder,
 } from '../src/core/nodeStyle.ts';
+import { renderDiagramSvg } from '../src/exporter/diagramSvg.ts';
 import { generateStandaloneHtml } from '../src/exporter/standaloneHtml.ts';
 import { createBlankDocument, createNodeFromStencil } from '../src/templates/presets.ts';
+import { cutoutDrawing } from '../src/ui/cutout.ts';
 import { readStudioCss } from './studioCss.ts';
 
 const TINY_PNG =
@@ -157,10 +162,10 @@ flowchart LR
     const viewerCss = fs.readFileSync(new URL('../src/styles/viewer.css', import.meta.url), 'utf8');
 
     assert.match(studioCss, /\.arch-node\[data-kind="client"\]\s*\.node-sub\s*\{[^}]*-webkit-line-clamp:\s*3/);
-    assert.match(studioCss, /\.arch-node\[data-kind="client"\](?::not\([^)]*\))*\s*\.node-select-hit\s*\{[^}]*overflow:\s*hidden/);
+    assert.match(studioCss, /\.arch-node\[data-kind="client"\][^{]*\.node-select-hit\s*\{[^}]*overflow:\s*hidden/);
 
     assert.match(viewerCss, /\.arch-node\[data-kind="client"\]\s*\.node-sub\s*\{[^}]*-webkit-line-clamp:\s*3/);
-    assert.match(viewerCss, /\.arch-node\[data-kind="client"\](?::not\([^)]*\))*\s*\{[^}]*overflow:\s*hidden/);
+    assert.match(viewerCss, /\.arch-node\[data-kind="client"\][^{]*\{[^}]*overflow:\s*hidden/);
   });
 
   it('uses flowchart-specific interior padding without changing architecture padding', () => {
@@ -176,5 +181,71 @@ flowchart LR
     assert.equal(nodeShapeContentPadding('service', 'card', 222, 142), '');
     assert.equal(nodeShapeContentPadding('service', 'rounded', 222, 142), '');
     assert.equal(nodeShapeContentPadding('service', 'diamond', 222, 142), `${Math.round(142 * 0.26)}px ${Math.round(222 * 0.27)}px`);
+  });
+
+  it('builds plates, cutouts, and SVG/HTML exports for all new flowchart shapes', () => {
+    assert.equal(nodeShapePlate('parallelogram', 196, 72)?.kind, 'polygon');
+    assert.equal(nodeShapePlate('offpage', 84, 68)?.kind, 'polygon');
+    assert.equal(nodeShapePlate('manual-input', 196, 72)?.kind, 'polygon');
+    const docPlate = nodeShapePlate('document', 196, 76);
+    assert.equal(docPlate?.kind, 'path');
+    assert.match(renderNodeShapePlate('document', 196, 76), /<path class="node-shape-geom" d="/);
+    const delayPlate = nodeShapePlate('delay', 180, 68);
+    assert.equal(delayPlate?.kind, 'path');
+    assert.match(renderNodeShapePlate('delay', 180, 68), /<path class="node-shape-geom" d="/);
+    assert.equal(storeDrawsCylinder('service', 'cylinder'), true);
+
+    assert.equal(cutoutDrawing({ kind: 'service', shape: 'document', width: 196, height: 76 }).kind, 'document');
+    assert.equal(cutoutDrawing({ kind: 'service', shape: 'delay', width: 180, height: 68 }).kind, 'delay');
+    assert.equal(cutoutDrawing({ kind: 'service', shape: 'cylinder', width: 164, height: 80 }).kind, 'cylinder');
+
+    const doc = createBlankDocument();
+    doc.diagramKind = 'flowchart';
+    const stencils = [
+      'flow-connector',
+      'flow-offpage',
+      'flow-io',
+      'flow-document',
+      'flow-database',
+      'flow-delay',
+      'flow-manual-input',
+      'flow-manual-op',
+      'flow-display',
+    ];
+    doc.nodes = stencils.map((id, i) => createNodeFromStencil(id, 80 + i * 220, 100, i, true));
+    const html = generateStandaloneHtml(doc);
+    assert.match(html, /data-shape="circle"/);
+    assert.match(html, /data-shape="offpage"/);
+    assert.match(html, /data-shape="parallelogram"/);
+    assert.match(html, /data-shape="document"/);
+    assert.match(html, /data-shape="cylinder"/);
+    assert.match(html, /data-shape="delay"/);
+    assert.match(html, /data-shape="manual-input"/);
+    assert.match(html, /data-shape="asymmetric"/);
+
+    const svg = renderDiagramSvg(doc);
+    assert.match(svg, /<ellipse /);
+    assert.match(svg, /<path /);
+    assert.match(svg, /<polygon /);
+  });
+
+  it('unifies component shadow tokens across box and SVG-plate shapes and disables them under data-shadows="off"', () => {
+    const studioCss = readStudioCss();
+    const viewerCss = fs.readFileSync(new URL('../src/styles/viewer.css', import.meta.url), 'utf8');
+
+    for (const css of [studioCss, viewerCss]) {
+      assert.match(css, /--cc-node-shadow:/);
+      assert.match(css, /--cc-node-drop-shadow:/);
+      assert.match(css, /\.node-shape-plate\s*\{[^}]*filter:\s*var\(--cc-node-drop-shadow\)/);
+      assert.match(css, /\[data-shadows="off"\][^{]*\{[^}]*--cc-node-shadow:\s*none;\s*--cc-node-drop-shadow:\s*none;/);
+    }
+    assert.match(studioCss, /\.node-select-hit\s*\{[^}]*box-shadow:\s*var\(--cc-node-shadow\)/);
+  });
+
+  it('keeps SVG-plate shapes transparent without a rectangular border in blueprint and print styles', () => {
+    const studioCss = readStudioCss();
+    assert.match(studioCss, /:is\(\[data-style="blueprint"\],\s*\[data-style="print"\]\)\s*\.stage-world\s*:is\(\.node-shape-geom,\s*\.actor-shape\)\s*\{\s*fill:\s*none;\s*\}/);
+    assert.match(studioCss, /\[data-style="blueprint"\]\s*\.stage-world\s*\.node-shape-geom\s*\{\s*stroke:\s*var\(--cc-ink\);\s*\}/);
+    assert.doesNotMatch(studioCss, /\[data-style="blueprint"\]\s*\.stage-world\s*\.arch-node\s*\.node-select-hit\s*\{/);
   });
 });

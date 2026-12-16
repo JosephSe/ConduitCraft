@@ -215,22 +215,36 @@ function nodeOutlineBase(node: DiagramNode, pal: Palette, isSelected = false, di
     }
     return outline;
   }
-  if (shape === 'trapezoid') {
-    const plate = nodeShapePlate('trapezoid', width, height, direction);
-    const pts = plate?.kind === 'polygon' ? plate.points : '';
-    const shifted = pts
-      .split(' ')
-      .map((p) => {
-        const [px, py] = p.split(',').map(Number);
-        return `${px + x},${py + y}`;
-      })
-      .join(' ');
-    outline = `<polygon points="${shifted}" ${common} stroke-linejoin="round"/>`;
-    if (isSelected) outline += `<polygon points="${shifted}" fill="none" stroke="${strokeColor}" stroke-width="6" stroke-opacity="0.25" stroke-linejoin="round"/>`;
+  if (shape === 'circle') {
+    const cx = x + width / 2;
+    const cy = y + height / 2;
+    const rx = Math.max(1, width / 2 - 1.25);
+    const ry = Math.max(1, height / 2 - 1.25);
+    outline = `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" ${common}/>`;
+    if (isSelected) {
+      outline += `<ellipse cx="${cx}" cy="${cy}" rx="${rx + 4}" ry="${ry + 4}" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-opacity="0.45"/>`;
+    }
     return outline;
   }
+  const plate = nodeShapePlate(shape, width, height, direction);
+  if (plate) {
+    const geom =
+      plate.kind === 'path'
+        ? `<path d="${plate.d}" ${common} stroke-linejoin="round"/>`
+        : plate.kind === 'polygon'
+          ? `<polygon points="${plate.points}" ${common} stroke-linejoin="round"/>`
+          : '';
+    const halo = isSelected
+      ? plate.kind === 'path'
+        ? `<path d="${plate.d}" fill="none" stroke="${strokeColor}" stroke-width="6" stroke-opacity="0.25" stroke-linejoin="round"/>`
+        : plate.kind === 'polygon'
+          ? `<polygon points="${plate.points}" fill="none" stroke="${strokeColor}" stroke-width="6" stroke-opacity="0.25" stroke-linejoin="round"/>`
+          : ''
+      : '';
+    return `<g transform="translate(${x} ${y})">${geom}${halo}</g>`;
+  }
   const rx =
-    shape === 'circle' || shape === 'pill' ? Math.min(width, height) / 2 : shape === 'rounded' ? 28 : 18;
+    shape === 'pill' ? Math.min(width, height) / 2 : shape === 'rounded' ? 28 : 18;
   outline = `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${rx}" ${common}/>`;
   if (isSelected) {
     outline += `<rect x="${x - 4}" y="${y - 4}" width="${width + 8}" height="${height + 8}" rx="${rx + 4}" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-opacity="0.45"/>`;
@@ -260,7 +274,18 @@ function iconMarkup(node: DiagramNode, x: number, y: number, size: number, pal: 
   return `<rect x="${x}" y="${y}" width="${size}" height="${size}" rx="8" fill="${mix(color, pal.surface, 0.14)}"/><g transform="translate(${x + offset} ${y + offset}) scale(${glyph / 24})" fill="none" stroke="${color}" stroke-width="${ICON_STROKE}" stroke-linecap="round" stroke-linejoin="round">${nodeIconShapes(node.icon)}</g>`;
 }
 
-const CENTERED = new Set(['circle', 'diamond', 'hexagon', 'trapezoid']);
+const CENTERED = new Set([
+  'circle',
+  'diamond',
+  'hexagon',
+  'trapezoid',
+  'asymmetric',
+  'parallelogram',
+  'offpage',
+  'document',
+  'delay',
+  'manual-input',
+]);
 
 /** Text of a node drawn inside a circle, diamond or hexagon: centred, stacked, no icon box. */
 function centeredText(node: DiagramNode, pal: Palette): string {
@@ -304,15 +329,23 @@ function flowchartMarkersSvg(node: DiagramNode, pal: Palette, isPrint: boolean):
   if (!markers?.length) return '';
   const size = 22;
   const gap = 3;
-  const topOffset = node.shape === 'diamond' ? 4 : -11;
+  const topOffset = node.shape === 'diamond' ? 4 : node.shape === 'manual-input' ? -6 : -11;
   const rightOffset =
-    node.shape === 'pill' || node.shape === 'diamond'
+    node.shape === 'pill' || node.shape === 'diamond' || node.shape === 'delay'
       ? 14
-      : node.shape === 'hexagon'
-        ? 18
-        : node.shape === 'trapezoid'
-          ? 12
-          : 8;
+      : node.shape === 'circle'
+        ? 4
+        : node.shape === 'offpage'
+          ? 6
+          : node.shape === 'parallelogram'
+            ? 16
+            : node.shape === 'hexagon'
+              ? 18
+              : node.shape === 'trapezoid'
+                ? 12
+                : node.shape === 'manual-input'
+                  ? 10
+                  : 8;
   const totalW = markers.length * size + (markers.length - 1) * gap;
   const startX = node.x + node.width - rightOffset - totalW;
   const by = node.y + topOffset;

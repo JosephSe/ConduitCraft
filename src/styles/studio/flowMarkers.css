@@ -10,7 +10,12 @@
     pointer-events: auto;
   }
   [data-diagram-kind="flowchart"] .arch-node[data-shape="pill"] .node-flow-markers { right: 14px; }
+  [data-diagram-kind="flowchart"] .arch-node[data-shape="circle"] .node-flow-markers { right: 4px; }
+  [data-diagram-kind="flowchart"] .arch-node[data-shape="offpage"] .node-flow-markers { right: 6px; }
+  [data-diagram-kind="flowchart"] .arch-node[data-shape="parallelogram"] .node-flow-markers { right: 16px; }
   [data-diagram-kind="flowchart"] .arch-node[data-shape="hexagon"] .node-flow-markers { right: 18px; }
+  [data-diagram-kind="flowchart"] .arch-node[data-shape="delay"] .node-flow-markers { right: 14px; }
+  [data-diagram-kind="flowchart"] .arch-node[data-shape="manual-input"] .node-flow-markers { top: -6px; right: 10px; }
   [data-diagram-kind="flowchart"] .arch-node[data-shape="trapezoid"] .node-flow-markers { right: 12px; }
   [data-diagram-kind="flowchart"] .arch-node[data-shape="diamond"] .node-flow-markers { top: 4px; right: 14px; }
   [data-diagram-kind="flowchart"] .node-flow-marker {

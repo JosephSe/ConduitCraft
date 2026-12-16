@@ -102,7 +102,9 @@ export function cutoutDrawing(source: CutoutSource): CutoutDrawing {
     const inner =
       plate.kind === 'ellipse'
         ? `<ellipse cx="${plate.cx}" cy="${plate.cy}" rx="${plate.rx}" ry="${plate.ry}"/>`
-        : `<polygon points="${plate.points}"/>`;
+        : plate.kind === 'path'
+          ? `<path d="${plate.d}"/>`
+          : `<polygon points="${plate.points}"/>`;
     return { kind: drawn ?? 'plate', width: box.width, height: box.height, inner };
   }
 

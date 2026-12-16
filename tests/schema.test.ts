@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { CURRENT_SCHEMA_VERSION, MIGRATIONS, migrate, readSchemaVersion } from '../src/core/schema.ts';
 import { parseBlueprintJson, serializeBlueprintJson } from '../src/exporter/blueprintJson.ts';
+import { generateStandaloneHtml } from '../src/exporter/standaloneHtml.ts';
 import { importMermaidOrBlueprint, serializeToBlueprintMarkdown } from '../src/core/parser.ts';
 import { renderDiagramSvg } from '../src/exporter/diagramSvg.ts';
 import { createBlankDocument, createNodeFromStencil } from '../src/templates/presets.ts';
@@ -122,5 +123,21 @@ describe('schema versioning (T-03)', () => {
     const bare = JSON.stringify(doc);
     assert.ok(parseBlueprintJson(v1).ok);
     assert.ok(parseBlueprintJson(bare).ok);
+  });
+
+  it('round-trips showShadows: false through JSON, Blueprint Markdown, and HTML export, omitting when default', () => {
+    const defDoc = createBlankDocument();
+    assert.equal('showShadows' in JSON.parse(serializeBlueprintJson(defDoc)).document, false);
+    assert.doesNotMatch(serializeToBlueprintMarkdown(defDoc), /showShadows/);
+    assert.doesNotMatch(generateStandaloneHtml(defDoc), /<html[^>]*data-shadows="off"/);
+
+    const noShadows = createBlankDocument();
+    noShadows.showShadows = false;
+    const jsonBack = parseBlueprintJson(serializeBlueprintJson(noShadows));
+    assert.ok(jsonBack.ok && jsonBack.doc.showShadows === false);
+    const mdText = serializeToBlueprintMarkdown(noShadows);
+    assert.match(mdText, /showShadows:\s*false/);
+    assert.equal(importMermaidOrBlueprint(mdText).doc.showShadows, false);
+    assert.match(generateStandaloneHtml(noShadows), /<html[^>]*data-shadows="off"/);
   });
 });

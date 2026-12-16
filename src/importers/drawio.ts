@@ -235,8 +235,15 @@ function mapShape(cell: Cell): Mapped {
   if (has('actor', 'umlactor', 'person', 'user')) return { kind: 'actor' };
   if (has('rhombus', 'decision')) return { kind: 'gate', shape: 'diamond' };
   if (has('hexagon')) return { kind: 'service', shape: 'hexagon' };
+  if (has('off-page', 'offpage')) return { kind: 'service', shape: 'offpage' };
+  if (has('on-page', 'connector')) return { kind: 'service', shape: 'circle' };
   if (has('ellipse', 'doubleellipse')) return { kind: 'service', shape: 'circle' };
   if (has('terminator', 'pill')) return { kind: 'service', shape: 'pill' };
+  if (has('parallelogram')) return { kind: 'service', shape: 'parallelogram' };
+  if (has('document')) return { kind: 'service', shape: 'document' };
+  if (has('delay')) return { kind: 'service', shape: 'delay' };
+  if (has('manual_input')) return { kind: 'service', shape: 'manual-input' };
+  if (has('manual_operation')) return { kind: 'service', shape: 'trapezoid' };
   if (has('browser', 'mobile', 'laptop', 'monitor', 'client')) return { kind: 'client' };
   if (has('queue', 'topic', 'bus', 'kafka', 'message')) return { kind: 'bus' };
   if (s.rounded === '1' || cell.styleName === 'rounded') return { kind: 'service', shape: 'rounded' };

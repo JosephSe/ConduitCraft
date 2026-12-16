@@ -142,6 +142,7 @@ interface RawBlueprintMeta {
   pageTitle?: unknown;
   pageId?: unknown;
   style?: unknown;
+  showShadows?: unknown;
   diagramKind?: unknown;
   zones?: Array<{
     id?: string;
@@ -1730,6 +1731,7 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
 
   const style = normalizeStyle(meta.style);
   if (style) doc.style = style;
+  if (meta.showShadows === false) doc.showShadows = false;
 
   // Pages (D10): the second page onwards. The first page is this document's own content.
   if (typeof meta.pageTitle === 'string' && meta.pageTitle.trim()) doc.pageTitle = meta.pageTitle.trim();
@@ -1877,6 +1879,12 @@ function formatMermaidNodeBase(node: DiagramNode, safeId: string): string {
   if (node.shape === 'pill') return `${safeId}([${label}])`;
   if (node.shape === 'rounded') return `${safeId}(${label})`;
   if (node.shape === 'trapezoid') return `${safeId}[/${label}\\]`;
+  if (node.shape === 'parallelogram') return `${safeId}[/${label}/]`;
+  if (node.shape === 'cylinder') return `${safeId}[(${label})]`;
+  if (node.shape === 'document') return `${safeId}@{ shape: doc, label: ${label} }`;
+  if (node.shape === 'delay') return `${safeId}@{ shape: delay, label: ${label} }`;
+  if (node.shape === 'manual-input') return `${safeId}@{ shape: sl-rect, label: ${label} }`;
+  if (node.shape === 'offpage') return `${safeId}@{ shape: offpage, label: ${label} }`;
 
   switch (node.kind) {
     case 'actor':
@@ -2187,6 +2195,7 @@ function buildFrontmatter(doc: DiagramDocument, shell: boolean, depth = 0): Reco
 
   if (shell) {
     if (doc.style) frontmatterObj.style = doc.style;
+    if (doc.showShadows === false) frontmatterObj.showShadows = false;
     if (doc.pageTitle) frontmatterObj.pageTitle = doc.pageTitle;
     if (doc.pageId) frontmatterObj.pageId = doc.pageId;
     if (doc.pages?.length) {

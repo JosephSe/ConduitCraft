@@ -1,6 +1,21 @@
 export type NodeKind = 'actor' | 'core' | 'service' | 'bus' | 'gate' | 'store' | 'client' | 'queue' | 'balancer' | 'cache' | 'limiter' | 'scheduler';
 
-export type NodeShape = 'card' | 'rounded' | 'pill' | 'circle' | 'diamond' | 'hexagon' | 'asymmetric' | 'trapezoid' | 'bucket';
+export type NodeShape =
+  | 'card'
+  | 'rounded'
+  | 'pill'
+  | 'circle'
+  | 'diamond'
+  | 'hexagon'
+  | 'asymmetric'
+  | 'trapezoid'
+  | 'bucket'
+  | 'parallelogram'
+  | 'offpage'
+  | 'document'
+  | 'cylinder'
+  | 'delay'
+  | 'manual-input';
 
 /** Absent means an architecture map. A page or a child level does not inherit it from its parent. */
 export type DiagramKind = 'architecture' | 'flowchart';
@@ -465,6 +480,8 @@ export interface DiagramDocument {
   pageTitle?: string;
   /** Diagram style (Y1, schema 13). Absent means Studio. */
   style?: DiagramStyle;
+  /** Whether component shadows are shown (schema 18). Absent means true. */
+  showShadows?: boolean;
   /** Id of the first page, once it has moved or been told apart from the others. Absent means "page-1". */
   pageId?: string;
   /** Absent means an architecture map. Flowchart pages share every other document field. */

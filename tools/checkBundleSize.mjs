@@ -21,7 +21,8 @@ const budgets = [
   // Raised from 418 kB for canvas marquee selection, live hit preview, and multi-item hit testing (about 2.5 kB).
   // Raised from 422 kB for flowchart typography/shape-safe fitting and multi-line wire label capsule sizing/wrapping (about 4.9 kB).
   // Raised from 429 kB for flowchart step markers (schema v17) and camera Safari pinch / wheel pan support (about 1.2 kB on top of PR #202).
-  { pattern: /^index-.*\.js$/, maxBytes: 432 * 1024, label: 'entry JS' },
+  // Raised from 432 kB for missing ISO 5807 flowchart shapes (Connector, Off-page, Parallelogram, Document, Database, Delay, Manual input) and stencils (~3.9 kB).
+  { pattern: /^index-.*\.js$/, maxBytes: 438 * 1024, label: 'entry JS' },
   // Raised from 130 kB for the floating properties card (inspector card, Steps 1–3), after reclaiming 0.9 kB of dead CSS (D3).
   // Raised from 133 kB for panel hiding and the canvas edge (about 1 kB).
   // Raised from 135 kB to 138 kB for REDESIGN_PLAN_V4.md (GR1 checkpoint during MP; returns to 133 kB at RL1).
@@ -35,7 +36,8 @@ const lazyBudgets = [
   // Raised from 101 kB for flowchart plates in the exported HTML (compact CSS and the diamond mark, about 1.2 kB).
   // Raised from 103 kB for the flowchart walk in the exported page (about 5.5 kB).
   // Raised from 109 kB for multi-line wire label capsules and flowchart typography parity in standalone HTML (about 0.9 kB).
-  { pattern: /^standaloneHtml-.*\.js$/, maxBytes: 112 * 1024, label: 'HTML export chunk' },
+  // Raised from 112 kB for unified component shadow tokens and data-shadows="off" export support (~0.8 kB).
+  { pattern: /^standaloneHtml-.*\.js$/, maxBytes: 114 * 1024, label: 'HTML export chunk' },
   // The properties panel: every form for every kind of selection. Fetched as boot paints the canvas.
   { pattern: /^inspector-.*\.js$/, maxBytes: 72 * 1024, label: 'properties panel chunk' },
   { pattern: /^composer-.*\.js$/, maxBytes: 36 * 1024, label: 'composer chunk' },

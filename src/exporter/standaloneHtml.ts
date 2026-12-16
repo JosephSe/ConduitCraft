@@ -546,7 +546,7 @@ ${fontsTags(options?.fontFaceCss)}`;
       </div>`;
 
   return `<!DOCTYPE html>
-<html lang="en"${doc.style ? ` data-style="${doc.style}"` : ''}${doc.diagramKind === 'flowchart' ? ' data-diagram-kind="flowchart"' : ''}>
+<html lang="en"${doc.style ? ` data-style="${doc.style}"` : ''}${doc.showShadows === false ? ' data-shadows="off"' : ''}${doc.diagramKind === 'flowchart' ? ' data-diagram-kind="flowchart"' : ''}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">

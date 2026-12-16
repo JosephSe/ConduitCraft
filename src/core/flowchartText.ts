@@ -8,7 +8,19 @@ export const FLOWCHART_TITLE_LINE_HEIGHT = 1.2;
 export const FLOWCHART_TITLE_LINE_PX = FLOWCHART_TITLE_FONT_SIZE * FLOWCHART_TITLE_LINE_HEIGHT;
 export const FLOWCHART_MIN_CLEARANCE = 6;
 
-const SVG_BORDER_SHAPES = new Set<NodeShape>(['diamond', 'hexagon', 'trapezoid', 'circle', 'asymmetric']);
+const SVG_BORDER_SHAPES = new Set<NodeShape>([
+  'diamond',
+  'hexagon',
+  'trapezoid',
+  'circle',
+  'asymmetric',
+  'parallelogram',
+  'offpage',
+  'document',
+  'cylinder',
+  'delay',
+  'manual-input',
+]);
 
 /**
  * Conservative advance-width estimate (in diagram px) for 14px weight-500 condensed Instrument Sans,
@@ -133,6 +145,12 @@ export function fitFlowchartNodeSize(
       if (fitsInFlowchartShape(shape, w, h, clean)) return { width: w, height: h };
     }
     return { width: 388, height: 200 };
+  }
+  if (shape === 'circle') {
+    for (let d = base.width + 8; d <= 220; d += 8) {
+      if (fitsInFlowchartShape(shape, d, d, clean)) return { width: d, height: d };
+    }
+    return { width: 220, height: 220 };
   }
   const maxWidth = 280;
   for (let w = base.width + 8; w <= maxWidth; w += 8) {

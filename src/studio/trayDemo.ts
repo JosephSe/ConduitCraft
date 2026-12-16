@@ -96,8 +96,16 @@ export const DESCRIPTIONS: Record<string, string> = {
   'flow-step': 'One action, then the flow moves on.',
   'flow-decision': 'A question the flow answers yes or no.',
   'flow-io': 'Data coming in, or a result going out.',
-  'flow-wait': 'The flow pauses for a time or an outside event.',
+  'flow-connector': 'Links two points on the same page, labeled with a letter or number.',
+  'flow-offpage': 'Continues the flow on another page of the document.',
   'flow-subflow': 'Another flowchart, opened from this step.',
+  'flow-document': 'A printed or generated document, report, or form.',
+  'flow-database': 'Persistent data read from or written to a database.',
+  'flow-wait': 'The flow pauses for a time or an outside event.',
+  'flow-delay': 'A timed wait or processing delay before the next step.',
+  'flow-manual-input': 'Data entered manually by a person, such as a form or keyboard.',
+  'flow-manual-op': 'A manual task performed outside automation.',
+  'flow-display': 'Information displayed to a person or flagged for attention.',
 };
 
 /** The loop a stencil runs, or undefined for structure items, which show a still picture. */

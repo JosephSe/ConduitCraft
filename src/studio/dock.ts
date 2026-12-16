@@ -5,7 +5,7 @@
  * From the keyboard, Enter places it at the centre of the view, as the old palette did.
  */
 import { getNodeDimensions } from '../core/layout';
-import { FLOWCHART_STENCILS, findFlowchartStencil, findStencil, type StencilDefinition } from '../templates/presets';
+import { FLOWCHART_DOCK_IDS, findFlowchartStencil, findStencil, type StencilDefinition } from '../templates/presets';
 import { TONE_CSS } from '../shared/tones';
 import { cutoutDrawing, renderCutoutMarkup } from '../ui/cutout';
 import { FAVOURITE_COUNT, normaliseFavourites } from './dockFavourites';
@@ -33,7 +33,7 @@ function stencilById(id: string): StencilDefinition | undefined {
 }
 
 function favouriteIds(): string[] {
-  return showingFlowchart() ? FLOWCHART_STENCILS.map((s) => s.id) : getFavourites();
+  return showingFlowchart() ? [...FLOWCHART_DOCK_IDS] : getFavourites();
 }
 
 /** Replace one slot (S4's tray drops a cut-out onto the dock through this). */
