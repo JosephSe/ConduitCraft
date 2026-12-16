@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { distancesTo, snapToGuides, type Rect } from '../src/studio/guides.ts';
+import { distancesTo, laneBottomGuide, snapToGuides, type Rect } from '../src/studio/guides.ts';
 
 const box = (x: number, y: number, width = 100, height = 60): Rect => ({ x, y, width, height });
 
@@ -143,5 +143,21 @@ describe('snapToGuides: centre lines (the middle of a swimlane)', () => {
     const r = snapToGuides(box(330, 300), [], 6, [lane]);
     assert.equal(r.snappedX, false);
     assert.equal(r.x, 330);
+  });
+});
+
+describe('swimlane bottom guides', () => {
+  const lane = { id: 'a', title: '', number: '', subtitle: '', x: 100, width: 200, height: 500 };
+  const near = { ...lane, id: 'b', x: 340, height: 503 };
+  const far = { ...lane, id: 'c', x: 600, height: 505 };
+
+  it('ignores itself and selects the nearest exact edge at the current zoom', () => {
+    assert.deepEqual(laneBottomGuide(lane, [lane, near, far], 920, 500, 6),
+      { axis: 'y', pos: 503, from: 100, to: 540 });
+    assert.equal(laneBottomGuide(lane, [lane, near], 920, 500, 2), undefined);
+  });
+
+  it('uses the stage bottom for an auto-height neighbour', () => {
+    assert.equal(laneBottomGuide(lane, [{ ...near, height: undefined }], 920, 908, 12)?.pos, 920);
   });
 });

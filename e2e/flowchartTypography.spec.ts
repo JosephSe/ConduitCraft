@@ -7,6 +7,7 @@ import {
   openLumenRelay,
   placeComponent,
   runPaletteCommand,
+  setExactCanvasZoom,
 } from './helpers';
 
 const PASSPORT_MERMAID = `flowchart TD
@@ -38,36 +39,6 @@ async function openFlowchart(page: Page, mmd = PASSPORT_MERMAID, name = 'passpor
   await expect(page.locator('html')).toHaveAttribute('data-diagram-kind', 'flowchart');
   await expect(page.locator('.arch-node')).toHaveCount(mmd === PASSPORT_MERMAID ? 4 : 6);
   await clearSelection(page);
-}
-
-/** Drive `#canvas-viewport` wheel zoom (`ctrlKey: true`) so `applyTransform()` lands on the exact target zoom. */
-async function setExactCanvasZoom(page: Page, targetScale: number): Promise<void> {
-  await page.evaluate(async (target) => {
-    const vp = document.getElementById('canvas-viewport')!;
-    const world = document.getElementById('stage-world')!;
-    const rect = vp.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    // Matches PINCH_ZOOM_PER_PX = 0.01 and MAX_DELTA_PX = 120 in src/studio/camera.ts.
-    for (let i = 0; i < 30; i += 1) {
-      const current = Number(world.style.zoom || 1);
-      if (Math.abs(current - target) < 0.0005) break;
-      const neededDelta = -Math.log(target / current) / 0.01;
-      const clampedDelta = Math.max(-110, Math.min(110, neededDelta));
-      vp.dispatchEvent(
-        new WheelEvent('wheel', {
-          deltaY: clampedDelta,
-          deltaMode: 0,
-          ctrlKey: true,
-          clientX: cx,
-          clientY: cy,
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
-    }
-    await document.fonts.ready;
-  }, targetScale);
 }
 
 interface ClearanceIssue {

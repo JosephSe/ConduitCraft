@@ -197,13 +197,13 @@ body[data-wire-labels="always"] #wire-labels-svg .conduit-badge-hit,
   stroke-width: 1.5;
 }
 
-#wire-labels-svg .route-pill-text {
+.wire-labels-layer .route-pill-text {
   font: 500 11px/1 var(--cc-font-sans, sans-serif);
   fill: var(--cc-ink);
   pointer-events: none;
 }
 
-#wire-labels-svg .route-pill-proto {
+.wire-labels-layer .route-pill-proto {
   font-family: var(--cc-font-mono, monospace);
   font-weight: 500;
   fill: var(--t, var(--cc-blue));

@@ -33,7 +33,7 @@ import {
   flowScale,
 } from '../core/wire';
 import sharedCss from '../styles/shared.css?raw';
-import viewerCss from '../styles/viewer.css?raw';
+import viewerCss from '../styles/viewer.css?inline';
 import diagramStylesCss from '../styles/studio/diagramStyles.css?raw';
 import { ROUGH_FILTER } from './diagramSvg';
 import { docLabel, titleBlockFor } from './titleBlock';
@@ -273,7 +273,7 @@ export function generateStandaloneHtml(doc: DiagramDocument, options?: Standalon
       const isSel = isMulti && selectedZones.has(z.id);
       const selCls = isSel ? ' is-selected' : '';
       return `
-      <div class="zone-banner${selCls}" data-zone-id="${escapeHtml(z.id)}" style="--zx: ${z.x}; --zw: ${z.width};" aria-hidden="true">
+      <div class="zone-banner${selCls}" data-zone-id="${escapeHtml(z.id)}" style="--zx: ${z.x}; --zw: ${z.width};${z.height ? ` --zh: ${z.height}px;` : ''}" aria-hidden="true">
         <span class="zone-title"><span class="zone-num">${escapeHtml(z.number)}</span> ${escapeHtml(z.title)}</span>
         <span class="zone-sub">${escapeHtml(z.subtitle)}</span>
       </div>`;
@@ -788,6 +788,10 @@ ${colorSchemeBoot}
       function applyTransform() {
         var safe = scale || 1;
         stageWorld.style.zoom = safe;
+        if (document.documentElement.dataset.style === 'blueprint') {
+          stageWorld.style.setProperty('--cam-scale', String(safe));
+          stageWorld.dataset.lod = safe < 0.55 ? 'low' : safe < 0.8 ? 'medium' : 'high';
+        }
         stageWorld.style.transform = 'translate(' + (panX / safe) + 'px, ' + (panY / safe) + 'px)';
         stageWorld.style.setProperty('--k', String(Math.min(1.6, Math.max(1, 0.78 / safe))));
         zoomReadout.textContent = Math.round(safe * 100) + '%';

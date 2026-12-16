@@ -228,6 +228,8 @@ export interface DiagramZone {
   subtitle: string;
   x: number;
   width: number;
+  /** Omit to fill the stage vertically. */
+  height?: number;
   locked?: boolean;
   z?: number;
 }

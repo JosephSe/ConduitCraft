@@ -10,9 +10,9 @@ export async function resolve(specifier, context, nextResolve) {
   if (specifier.endsWith('.css')) {
     return { url: 'data:text/javascript,export {}', shortCircuit: true };
   }
-  if (specifier.includes('?raw') && (specifier.startsWith('./') || specifier.startsWith('../'))) {
+  if ((specifier.endsWith('?raw') || specifier.endsWith('.css?inline')) && (specifier.startsWith('./') || specifier.startsWith('../'))) {
     const parentPath = context.parentURL ? dirname(fileURLToPath(context.parentURL)) : process.cwd();
-    const file = resolvePath(parentPath, specifier.replace(/\\?raw$/, ''));
+    const file = resolvePath(parentPath, specifier.slice(0, specifier.lastIndexOf('?')));
     const source = 'export default ' + JSON.stringify(readFileSync(file, 'utf8')) + ';';
     return {
       url: 'data:text/javascript;base64,' + Buffer.from(source).toString('base64'),

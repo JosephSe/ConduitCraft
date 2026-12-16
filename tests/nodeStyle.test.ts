@@ -243,9 +243,9 @@ flowchart LR
   });
 
   it('keeps SVG-plate shapes transparent without a rectangular border in blueprint and print styles', () => {
-    const studioCss = readStudioCss();
+    const studioCss = fs.readFileSync(new URL('../src/styles/studio/diagramStyles.css', import.meta.url), 'utf8');
     assert.match(studioCss, /:is\(\[data-style="blueprint"\],\s*\[data-style="print"\]\)\s*\.stage-world\s*:is\(\.node-shape-geom,\s*\.actor-shape\)\s*\{\s*fill:\s*none;\s*\}/);
-    assert.match(studioCss, /\[data-style="blueprint"\]\s*\.stage-world\s*\.node-shape-geom\s*\{\s*stroke:\s*var\(--cc-ink\);\s*\}/);
+    assert.match(studioCss, /\[data-style="blueprint"\]\s*#stage-world\s*\.node-shape-geom\s*\{\s*stroke:\s*var\(--st, var\(--node-accent\)\);/);
     assert.doesNotMatch(studioCss, /\[data-style="blueprint"\]\s*\.stage-world\s*\.arch-node\s*\.node-select-hit\s*\{/);
   });
 });

@@ -335,7 +335,7 @@ edges:
 
 An edge needs `from` and `to` ids that exist in `nodes`. The editor writes `animated` as `true` or `false`. Leaving it out on import keeps the wire animated.
 
-A swimlane stage is a `zones` entry: `id`, `number`, `title`, `subtitle`, `x`, and `width`. It has no vertical position. Nodes whose center falls inside that span are grouped under the stage in the Blueprint file's Mermaid block.
+Each swimlane in `zones` has an `id`, `number`, `title`, `subtitle`, `x`, `width`, and optional `height`. Select the heading and drag the bottom grip or enter a **Height** of at least 96 px. The grip snaps to nearby swimlane bottoms and shows a horizontal guide. Hold Cmd or Ctrl to skip lane alignment. Clear **Height** to fill the canvas again. Each lane starts at the top of the canvas. Nodes whose center falls inside that span are grouped under the stage in the Blueprint file's Mermaid block.
 
 A notes card is `id`, `title`, `code`, `position: [x, y]`, and `items` of `{ title, text }`.
 

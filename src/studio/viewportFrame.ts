@@ -51,12 +51,13 @@ export function notesRect(
   };
 }
 
-/** Swimlane column. Nodes in the column tighten the vertical span; otherwise the stage height is used. */
+/** Swimlane column. For auto height, nodes in the column tighten the vertical span; otherwise the stage height is used. */
 export function zoneWorldBounds(
-  zone: { x: number; width: number },
+  zone: { x: number; width: number; height?: number },
   stageHeight: number,
   nodes: readonly Pick<DiagramNode, 'x' | 'y' | 'width' | 'height'>[],
 ): WorldRect {
+  if (zone.height !== undefined) return { x: zone.x, y: 0, width: zone.width, height: zone.height };
   const inside = nodes.filter((node) => node.x < zone.x + zone.width && node.x + node.width > zone.x);
   if (inside.length === 0) {
     return { x: zone.x, y: 0, width: zone.width, height: stageHeight };
@@ -178,7 +179,7 @@ export function diagramPictureBounds(
   for (const zone of doc.zones) {
     const inside = doc.nodes.filter((n) => n.x < zone.x + zone.width && n.x + n.width > zone.x);
     const bottom = Math.max(ZONE_BANNER_HEIGHT, ...inside.map((n) => n.y + n.height));
-    rects.push({ x: zone.x, y: 0, width: zone.width, height: bottom });
+    rects.push({ x: zone.x, y: 0, width: zone.width, height: zone.height ?? bottom });
   }
   return padToStage(rects, doc, pad);
 }

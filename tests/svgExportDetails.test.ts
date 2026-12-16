@@ -20,6 +20,20 @@ function docWith(shape?: 'diamond' | 'card') {
 }
 
 describe('SVG export details', () => {
+  it('keeps Blueprint card, diamond, drum and pipe outlines transparent in the vector export', () => {
+    const doc = createBlankDocument();
+    doc.style = 'blueprint';
+    doc.nodes = [
+      createNodeFromStencil('service', 80, 80, 0),
+      { ...createNodeFromStencil('gate', 400, 80, 1), shape: 'diamond' },
+      createNodeFromStencil('store', 720, 80, 2),
+      createNodeFromStencil('queue', 1040, 80, 3),
+    ];
+    const svg = renderDiagramSvg(doc);
+    const shapes = [...svg.matchAll(/<(rect|polygon|path|ellipse) [^>]*fill="none" stroke="#f4f8ff" stroke-width="1.75"/g)];
+    assert.deepEqual(shapes.map((match) => match[1]), ['rect', 'polygon', 'path', 'ellipse', 'path', 'ellipse']);
+  });
+
   it('draws the icon, eyebrow, footer label and chip of a card', () => {
     const svg = renderDiagramSvg(docWith('card'));
     assert.match(svg, /<polyline points="16 18 22 12 16 6"/, 'the code icon');

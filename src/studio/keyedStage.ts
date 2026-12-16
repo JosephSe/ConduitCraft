@@ -7,8 +7,7 @@ import { frameAndDescendantIds, notesInFrames } from '../core/frameOps';
 import { wireEndAngle } from '../core/wireGeom';
 import {
   WIRE_BADGE_LINE_HEIGHT,
-  WIRE_BADGE_MIN_WIDTH,
-  WIRE_BADGE_PAD_X,
+  wireBadgeWidth,
   WIRE_BADGE_PAD_Y,
   WIRE_BADGE_SINGLE_HEIGHT,
 } from '../core/wire';
@@ -54,7 +53,8 @@ import {
   openComponentLevel,
 } from './state';
 import { renderPropertyEditor } from './inspectorChunk';
-import { applySelection, requestInspectorRefresh } from './render';
+import { MIN_LANE_HEIGHT } from '../core/swimlane';
+import { applySelection, requestInspectorRefresh, renderStageSize } from './render';
 import {
   beginPortWireDrag,
   createEdgeConnection,
@@ -75,7 +75,7 @@ import { chaosDistance, chaosLensActive, chaosStatusOf, isPreview } from './chao
 import { wireTraffic } from '../core/wireTraffic';
 import { scheduleMinimapPaint } from './minimap';
 import { clearGuides, paintGuides } from './guideOverlay';
-import { distancesTo, snapToGuides } from './guides';
+import { distancesTo, laneBottomGuide, snapToGuides } from './guides';
 import {
   toggleEdgeInSelection,
   toggleFrameInSelection,
@@ -153,13 +153,16 @@ function createZoneBanner(zone: DiagramZone): HTMLElement {
   const resizeHandle = document.createElement('div');
   resizeHandle.className = 'zone-resize-handle';
   resizeHandle.title = 'Drag to resize swimlane width';
-  banner.append(left, right, resizeHandle);
+  const heightHandle = document.createElement('div');
+  heightHandle.className = 'zone-height-handle';
+  heightHandle.title = 'Drag to resize swimlane height';
+  banner.append(left, right, resizeHandle, heightHandle);
 
   let dragStartX = 0;
   let origX = zone.x;
   let moved = false;
   banner.addEventListener('pointerdown', (e) => {
-    if (app.workspaceMode !== 'design' || e.button !== 0 || e.target === resizeHandle) return;
+    if (app.workspaceMode !== 'design' || e.button !== 0 || e.target === resizeHandle || e.target === heightHandle) return;
     const current = liveZone(banner.dataset.zoneId || '');
     if (!current) return;
     e.stopPropagation();
@@ -188,7 +191,7 @@ function createZoneBanner(zone: DiagramZone): HTMLElement {
     }
   });
   banner.addEventListener('dblclick', (e) => {
-    if (app.workspaceMode !== 'design' || e.target === resizeHandle) return;
+    if (app.workspaceMode !== 'design' || e.target === resizeHandle || e.target === heightHandle) return;
     e.stopPropagation();
     renameZoneInline(banner.dataset.zoneId || '');
   });
@@ -226,56 +229,74 @@ function createZoneBanner(zone: DiagramZone): HTMLElement {
   });
   banner.addEventListener('lostpointercapture', endZoneDrag);
 
-  let resizeStartX = 0;
-  let origW = zone.width;
-  let resized = false;
-  resizeHandle.addEventListener('pointerdown', (e) => {
-    if (app.workspaceMode !== 'design' || e.button !== 0) return;
-    const current = liveZone(banner.dataset.zoneId || '');
-    if (!current || current.locked) return;
-    e.stopPropagation();
-    applySelection({ type: 'zone', id: current.id });
-    resizeStartX = e.clientX;
-    origW = current.width;
-    resized = false;
-    resizeHandle.setPointerCapture(e.pointerId);
-  });
-  resizeHandle.addEventListener('pointermove', (e) => {
-    if (!resizeHandle.hasPointerCapture(e.pointerId)) return;
-    const current = liveZone(banner.dataset.zoneId || '');
-    if (!current) return;
-    const dw = (e.clientX - resizeStartX) / app.scale;
-    if (!resized && Math.abs(dw) > 3) {
-      beginHistoryGesture();
-      pushHistory();
-      resized = true;
-    }
-    if (resized) {
-      const rawW = Math.max(160, origW + dw);
-      current.width = app.snapToGrid ? Math.round(rawW / 16) * 16 : Math.round(rawW);
-      banner.style.setProperty('--zw', String(current.width));
+  for (const handle of [resizeHandle, heightHandle]) {
+    const vertical = handle === heightHandle;
+    let start = 0;
+    let size = 0;
+    let resized = false;
+    handle.addEventListener('pointerdown', (e) => {
+      if (app.workspaceMode !== 'design' || e.button !== 0) return;
+      const current = liveZone(banner.dataset.zoneId || '');
+      if (!current || current.locked) return;
+      e.stopPropagation();
+      applySelection({ type: 'zone', id: current.id });
+      start = vertical ? e.clientY : e.clientX;
+      size = vertical ? current.height ?? app.doc.stageHeight : current.width;
+      resized = false;
+      handle.setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener('pointermove', (e) => {
+      if (!handle.hasPointerCapture(e.pointerId)) return;
+      const current = liveZone(banner.dataset.zoneId || '');
+      if (!current) return;
+      const delta = ((vertical ? e.clientY : e.clientX) - start) / app.scale;
+      if (!resized && Math.abs(delta) > 3) {
+        beginHistoryGesture();
+        pushHistory();
+        resized = true;
+      }
+      if (resized) {
+        const raw = Math.max(vertical ? MIN_LANE_HEIGHT : 160, size + delta);
+        const guide = vertical && !e.metaKey && !e.ctrlKey
+          ? laneBottomGuide(current, app.doc.zones, app.doc.stageHeight, raw, SNAP_SCREEN_PX / app.scale)
+          : undefined;
+        if (guide) paintGuides({ guides: [guide], spacing: [] });
+        else if (vertical) clearGuides();
+        current[vertical ? 'height' : 'width'] = guide?.pos ?? (app.snapToGrid ? Math.round(raw / 16) * 16 : Math.round(raw));
+        paintZoneSize(banner, current);
+        scheduleMinimapPaint();
+      }
+    });
+    const endZoneResize = () => {
+      if (!resized) return;
+      resized = false;
+      if (vertical) clearGuides();
+      // Keep auto-height lanes stationary as snap targets until the drag ends.
       expandStageToFit(app.doc);
-      scheduleMinimapPaint();
-    }
-  });
-  const endZoneResize = () => {
-    if (!resized) return;
-    resized = false;
-    endHistoryGesture();
-    renderPropertyEditor();
-  };
-  resizeHandle.addEventListener('pointerup', (e) => {
-    e.stopPropagation();
-    endZoneResize();
-  });
-  resizeHandle.addEventListener('lostpointercapture', endZoneResize);
+      endHistoryGesture();
+      renderStageSize();
+      renderPropertyEditor();
+    };
+    handle.addEventListener('pointerup', (e) => {
+      e.stopPropagation();
+      endZoneResize();
+    });
+    handle.addEventListener('lostpointercapture', endZoneResize);
+  }
 
   return banner;
 }
 
+function paintZoneSize(banner: HTMLElement, zone: DiagramZone): void {
+  banner.style.setProperty('--zw', String(zone.width));
+  if (zone.height === undefined) banner.style.removeProperty('--zh');
+  else banner.style.setProperty('--zh', `${zone.height}px`);
+}
+
 function paintZone(banner: HTMLElement, zone: DiagramZone): void {
   banner.style.setProperty('--zx', String(zone.x));
-  banner.style.setProperty('--zw', String(zone.width));
+  paintZoneSize(banner, zone);
+  banner.querySelector<HTMLElement>('.zone-height-handle')!.hidden = !!zone.locked;
   const num = banner.querySelector('.zone-num');
   if (num) num.textContent = `${zone.number} `;
   const title = banner.querySelector('.zone-title');
@@ -1026,7 +1047,7 @@ function createWireGroup(edgeId: string): SVGGElement {
       try {
         const bbox = badgeText.getBBox();
         if (bbox.width > 0) {
-          bw = Math.max(WIRE_BADGE_MIN_WIDTH, Math.ceil(bbox.width) + WIRE_BADGE_PAD_X * 2);
+          bw = wireBadgeWidth(bbox.width);
         }
       } catch {
         // Hidden/unmounted SVG: keep layout estimate.

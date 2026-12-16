@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { clearSelection, dropFile } from './helpers';
+import { clearSelection, dropFile, setExactCanvasZoom } from './helpers';
 
 const SAMPLE_FLOW = `flowchart TD
   start(["Start"]) --> review["Manual Review"]
@@ -51,4 +51,14 @@ test('flowchart step markers toggle in Inspector, render on top-right without co
   await expect(reviewNode.locator('.node-flow-marker')).toHaveCount(1);
   await expect(reviewNode.locator('.node-flow-marker[data-marker="human"]')).toBeVisible();
   await expect(slowBtn).toHaveAttribute('aria-pressed', 'false');
+
+  await setExactCanvasZoom(page, 0.65);
+  const title = reviewNode.locator('.node-title');
+  const size = await title.evaluate((el) => getComputedStyle(el).fontSize);
+  await page.locator('#zoom-readout').click();
+  await page.locator('#view-style').selectOption('blueprint');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.canvas-shell')).toHaveCSS('background-color', 'rgb(11, 58, 107)');
+  await expect(title).toHaveCSS('font-size', size);
+  await expect(markers).toBeVisible();
 });

@@ -1,3 +1,4 @@
+import { MIN_LANE_HEIGHT } from './swimlane';
 /**
  * Reading and placing pasted components (C4). Split from `clipboard.ts` so it loads on the first paste, not at start-up.
  */
@@ -39,6 +40,7 @@ export function parseClip(text: string): ParsedClip {
   const zones: DiagramZone[] = [];
   for (const raw of rawZones) {
     if (!isRecord(raw) || typeof raw.id !== 'string' || !finite(raw.x) || !finite(raw.width)) return damaged;
+    if (raw.height !== undefined && (!finite(raw.height) || raw.height < MIN_LANE_HEIGHT)) return damaged;
     zones.push(structuredClone(raw) as unknown as DiagramZone);
   }
   const frames: DiagramFrame[] = [];

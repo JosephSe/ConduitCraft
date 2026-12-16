@@ -193,3 +193,36 @@ export async function placeComponent(page: Page, id: string): Promise<void> {
   await page.keyboard.press('Enter');
   await expect(page.locator('#composer')).toBeHidden();
 }
+
+/** Drive `#canvas-viewport` wheel zoom (`ctrlKey: true`) so `applyTransform()` lands on the exact target zoom. */
+export async function setExactCanvasZoom(page: Page, targetScale: number): Promise<void> {
+  await page.evaluate(async (target) => {
+    const vp = document.getElementById('canvas-viewport')!;
+    const world = document.getElementById('stage-world')!;
+    const rect = vp.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    // Use the unrounded camera value so a series of wheel steps lands on the
+    // intended side of a detail boundary even when CSS zoom rounds to 0.8.
+    if (target === 0.55 || target === 0.8) target += 1e-7;
+    // Matches PINCH_ZOOM_PER_PX = 0.01 and MAX_DELTA_PX = 120 in src/studio/camera.ts.
+    for (let i = 0; i < 30; i += 1) {
+      const current = Number(world.style.getPropertyValue('--cam-scale') || 1);
+      if (Math.abs(current - target) < 1e-8) break;
+      const neededDelta = -Math.log(target / current) / 0.01;
+      const clampedDelta = Math.max(-110, Math.min(110, neededDelta));
+      vp.dispatchEvent(
+        new WheelEvent('wheel', {
+          deltaY: clampedDelta,
+          deltaMode: 0,
+          ctrlKey: true,
+          clientX: cx,
+          clientY: cy,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }
+    await document.fonts.ready;
+  }, targetScale);
+}
