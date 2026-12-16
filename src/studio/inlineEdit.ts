@@ -1,7 +1,7 @@
 /**
- * Inline rename: a small text field laid over the element being renamed.
+ * Inline rename: a wrapping text field laid over the element being renamed.
  *
- * The editor is a real <input> in a fixed-position layer rather than the element made editable in place, because
+ * The editor is a real <textarea> in a fixed-position layer rather than the element made editable in place, because
  * the canvas re-renders (and scales) its elements; an overlay survives that and keeps a readable size when zoomed out.
  */
 
@@ -36,6 +36,8 @@ export interface InlineEditTextStyle {
   fontSize: number;
   fontWeight: string;
   fontFamily: string;
+  fontStretch: string;
+  lineHeight: string;
   letterSpacing: string;
   textTransform: string;
 }
@@ -45,6 +47,8 @@ export interface InlineEditOptions extends InlineEditRules {
   anchor: InlineEditAnchor;
   value: string;
   style?: Partial<InlineEditTextStyle>;
+  /** Underlying label element to hide while editing so wrapped lines don't show behind a shorter draft. */
+  hideTarget?: HTMLElement;
   ariaLabel: string;
   placeholder?: string;
   onCommit: (value: string) => void;
@@ -52,15 +56,19 @@ export interface InlineEditOptions extends InlineEditRules {
 
 const MIN_FONT_PX = 12;
 const MIN_WIDTH_PX = 160;
+const MIN_HEIGHT_PX = 26;
 const VIEWPORT_MARGIN_PX = 6;
 
 /** Size and place the field: at least a readable width, centred on the text, kept inside the window. */
 export function layoutInlineEdit(
   anchor: InlineEditAnchor,
   viewport: { width: number; height: number },
+  contentHeight?: number,
 ): { left: number; top: number; width: number; height: number } {
   const width = Math.min(Math.max(anchor.width + 24, MIN_WIDTH_PX), viewport.width - 2 * VIEWPORT_MARGIN_PX);
-  const height = Math.max(anchor.height + 8, 26);
+  const maxHeight = Math.max(MIN_HEIGHT_PX, viewport.height - 2 * VIEWPORT_MARGIN_PX);
+  const rawHeight = contentHeight !== undefined ? contentHeight : anchor.height + 8;
+  const height = Math.min(Math.max(rawHeight, MIN_HEIGHT_PX), maxHeight);
   const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), Math.max(min, max));
   return {
     width,
@@ -82,37 +90,66 @@ export function beginInlineEdit(options: InlineEditOptions): void {
   active?.finish(true);
 
   const returnFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const input = document.createElement('input');
-  input.type = 'text';
-  input.className = 'inline-edit-input';
-  input.value = options.value;
-  input.setAttribute('aria-label', options.ariaLabel);
-  input.setAttribute('autocomplete', 'off');
-  input.spellcheck = false;
-  if (options.placeholder) input.placeholder = options.placeholder;
-  if (options.maxLength) input.maxLength = options.maxLength;
+  const textarea = document.createElement('textarea');
+  textarea.rows = 1;
+  textarea.className = 'inline-edit-input';
+  textarea.value = options.value;
+  textarea.setAttribute('aria-label', options.ariaLabel);
+  textarea.setAttribute('autocomplete', 'off');
+  textarea.spellcheck = false;
+  if (options.placeholder) textarea.placeholder = options.placeholder;
+  if (options.maxLength) textarea.maxLength = options.maxLength;
 
   const box = layoutInlineEdit(options.anchor, { width: window.innerWidth, height: window.innerHeight });
-  input.style.left = `${box.left}px`;
-  input.style.top = `${box.top}px`;
-  input.style.width = `${box.width}px`;
-  input.style.height = `${box.height}px`;
+  textarea.style.left = `${box.left}px`;
+  textarea.style.top = `${box.top}px`;
+  textarea.style.width = `${box.width}px`;
+  textarea.style.minHeight = `${MIN_HEIGHT_PX}px`;
   const style = options.style ?? {};
-  input.style.fontSize = `${Math.max(MIN_FONT_PX, style.fontSize ?? MIN_FONT_PX)}px`;
-  if (style.fontWeight) input.style.fontWeight = style.fontWeight;
-  if (style.fontFamily) input.style.fontFamily = style.fontFamily;
-  if (style.letterSpacing) input.style.letterSpacing = style.letterSpacing;
-  if (style.textTransform) input.style.textTransform = style.textTransform;
+  textarea.style.fontSize = `${Math.max(MIN_FONT_PX, style.fontSize ?? MIN_FONT_PX)}px`;
+  if (style.fontWeight) textarea.style.fontWeight = style.fontWeight;
+  if (style.fontFamily) textarea.style.fontFamily = style.fontFamily;
+  if (style.fontStretch) textarea.style.fontStretch = style.fontStretch;
+  textarea.style.lineHeight = style.lineHeight || '1.25';
+  if (style.letterSpacing) textarea.style.letterSpacing = style.letterSpacing;
+  if (style.textTransform) textarea.style.textTransform = style.textTransform;
+  textarea.style.overflow = 'hidden auto';
+  textarea.style.overflowWrap = 'break-word';
+
+  const hideTarget = options.hideTarget;
+  const prevVisibility = hideTarget ? hideTarget.style.visibility : '';
+  if (hideTarget) hideTarget.style.visibility = 'hidden';
+
+  const supportsFieldSizing =
+    typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('field-sizing', 'content');
+  if (supportsFieldSizing) textarea.style.setProperty('field-sizing', 'content');
+
+  const syncSize = (): void => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const maxHeight = Math.max(MIN_HEIGHT_PX, viewport.height - 2 * VIEWPORT_MARGIN_PX);
+    textarea.style.maxHeight = `${maxHeight}px`;
+    if (supportsFieldSizing) {
+      textarea.style.height = 'auto';
+    } else {
+      textarea.style.height = '0px';
+      const borderY = textarea.offsetHeight - textarea.clientHeight;
+      textarea.style.height = `${Math.min(Math.max(textarea.scrollHeight + borderY, MIN_HEIGHT_PX), maxHeight)}px`;
+    }
+    const measuredHeight = Math.max(textarea.offsetHeight, MIN_HEIGHT_PX);
+    const placed = layoutInlineEdit(options.anchor, viewport, measuredHeight);
+    textarea.style.top = `${placed.top}px`;
+  };
 
   let finished = false;
   const finish = (commit: boolean): void => {
     if (finished) return;
     finished = true;
     active = null;
-    window.removeEventListener('wheel', onViewChange, true);
+    window.removeEventListener('wheel', onWheel, true);
     window.removeEventListener('resize', onViewChange);
-    const typed = input.value;
-    input.remove();
+    const typed = textarea.value;
+    textarea.remove();
+    if (hideTarget) hideTarget.style.visibility = prevVisibility;
     if (returnFocusTo?.isConnected) returnFocusTo.focus({ preventScroll: true });
     if (!commit) return;
     const result = resolveInlineEdit(options.value, typed, options);
@@ -120,27 +157,34 @@ export function beginInlineEdit(options: InlineEditOptions): void {
   };
   // Zooming, panning or resizing moves the element out from under the field, so settle the edit.
   const onViewChange = (): void => finish(true);
+  const onWheel = (event: WheelEvent): void => {
+    if (event.target === textarea && textarea.scrollHeight > textarea.clientHeight) return;
+    finish(true);
+  };
 
-  input.addEventListener('keydown', (event) => {
+  textarea.addEventListener('input', syncSize);
+  textarea.addEventListener('keydown', (event) => {
     // Keep typing away from the global shortcuts (Delete, arrows, Escape-to-deselect, ...).
     event.stopPropagation();
-    if (event.key === 'Enter' && !event.isComposing) {
+    if (event.key === 'Enter') {
       event.preventDefault();
+      if (event.isComposing || event.keyCode === 229) return;
       finish(true);
     } else if (event.key === 'Escape') {
       event.preventDefault();
       finish(false);
     }
   });
-  input.addEventListener('blur', () => finish(true));
+  textarea.addEventListener('blur', () => finish(true));
   for (const type of ['pointerdown', 'pointerup', 'click', 'dblclick', 'contextmenu']) {
-    input.addEventListener(type, (event) => event.stopPropagation());
+    textarea.addEventListener(type, (event) => event.stopPropagation());
   }
-  window.addEventListener('wheel', onViewChange, { capture: true, passive: true });
+  window.addEventListener('wheel', onWheel, { capture: true, passive: true });
   window.addEventListener('resize', onViewChange);
 
   active = { finish };
-  document.body.appendChild(input);
-  input.focus();
-  input.select();
+  document.body.appendChild(textarea);
+  syncSize();
+  textarea.focus();
+  textarea.select();
 }

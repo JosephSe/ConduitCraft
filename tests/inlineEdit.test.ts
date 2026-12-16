@@ -65,4 +65,18 @@ describe('layoutInlineEdit', () => {
     const box = layoutInlineEdit({ left: 0, top: 0, width: 5000, height: 20 }, { width: 390, height: 800 });
     assert.ok(box.width <= 390 - 12);
   });
+
+  it('re-centres taller wrapped content on the anchor and stays inside viewport margins', () => {
+    const box = layoutInlineEdit({ left: 400, top: 300, width: 140, height: 24 }, viewport, 72);
+    assert.equal(box.height, 72);
+    assert.equal(box.top + box.height / 2, 312);
+
+    const nearBottom = layoutInlineEdit({ left: 400, top: 680, width: 140, height: 24 }, viewport, 120);
+    assert.ok(nearBottom.top >= 6);
+    assert.ok(nearBottom.top + nearBottom.height <= viewport.height - 6);
+
+    const huge = layoutInlineEdit({ left: 400, top: 300, width: 140, height: 24 }, viewport, 2000);
+    assert.equal(huge.height, viewport.height - 12);
+    assert.equal(huge.top, 6);
+  });
 });

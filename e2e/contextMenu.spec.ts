@@ -43,7 +43,7 @@ test('a menu action runs: Rename opens the inline editor', async ({ page }) => {
   await page.locator('.arch-node[data-node-id="night-desk"]').locator('.node-select-hit').click({ button: 'right' });
   await menu(page).getByRole('menuitem', { name: /Rename Selection/ }).click();
   await expect(menu(page)).toHaveCount(0);
-  await expect(page.locator('input.inline-edit-input').first()).toBeVisible();
+  await expect(page.locator('.inline-edit-input').first()).toBeVisible();
 });
 
 test('right-click on empty canvas offers canvas actions', async ({ page }) => {

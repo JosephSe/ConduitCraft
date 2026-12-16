@@ -9,16 +9,39 @@ import { beginInlineEdit, type InlineEditAnchor, type InlineEditTextStyle } from
 
 function anchorOf(el: Element): InlineEditAnchor {
   const r = el.getBoundingClientRect();
-  return { left: r.left, top: r.top, width: r.width, height: r.height };
+  const hit = el.closest('.arch-node:not([data-kind="actor"]) .node-select-hit');
+  let width = r.width;
+  if (hit) {
+    const hitRect = hit.getBoundingClientRect();
+    const cs = getComputedStyle(hit);
+    const insetX =
+      (parseFloat(cs.paddingLeft) +
+        parseFloat(cs.paddingRight) +
+        parseFloat(cs.borderLeftWidth) +
+        parseFloat(cs.borderRightWidth)) *
+      app.scale;
+    const innerWidth = hitRect.width - insetX;
+    if (Number.isFinite(innerWidth) && innerWidth > width) width = innerWidth;
+  }
+  const centerX = r.left + r.width / 2;
+  return { left: centerX - width / 2, top: r.top, width, height: r.height };
 }
 
 /** The element's text styling, scaled to what is on screen (the stage is zoomed with a CSS transform). */
 function textStyleOf(el: Element): Partial<InlineEditTextStyle> {
   const cs = getComputedStyle(el);
+  const fontSizePx = parseFloat(cs.fontSize);
+  const lineHeightPx = cs.lineHeight === 'normal' ? NaN : parseFloat(cs.lineHeight);
+  const lineHeight =
+    Number.isFinite(lineHeightPx) && Number.isFinite(fontSizePx) && fontSizePx > 0
+      ? String(Math.round((lineHeightPx / fontSizePx) * 1000) / 1000)
+      : undefined;
   return {
-    fontSize: parseFloat(cs.fontSize) * app.scale,
+    fontSize: fontSizePx * app.scale,
     fontWeight: cs.fontWeight,
     fontFamily: cs.fontFamily,
+    fontStretch: cs.fontStretch && cs.fontStretch !== '100%' && cs.fontStretch !== 'normal' ? cs.fontStretch : undefined,
+    lineHeight,
     letterSpacing: cs.letterSpacing === 'normal' ? undefined : cs.letterSpacing,
     textTransform: cs.textTransform === 'none' ? undefined : cs.textTransform,
   };
@@ -40,6 +63,7 @@ export function startTextEdit(
   beginInlineEdit({
     anchor: anchorOf(textEl),
     style: textStyleOf(textEl),
+    hideTarget: textEl instanceof HTMLElement && textEl.tagName !== 'BUTTON' ? textEl : undefined,
     value: current,
     ariaLabel,
     onCommit,
