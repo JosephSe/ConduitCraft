@@ -145,15 +145,14 @@
 .inline-edit-input {
   position: fixed;
   z-index: 10001;
-  box-sizing: border-box;
-  padding: 0 0.6rem;
+  padding: 0.25rem 0.6rem;
   border: 2px solid var(--cc-accent);
   border-radius: 6px;
   /* Opaque: the field sits over the label it renames, and a see-through fill showed both texts doubled. */
   background: var(--cc-sheet);
-  color: var(--cc-ink);
   box-shadow: var(--cc-shadow-card);
   text-align: center;
+  resize: none;
   outline: none;
 }
 
