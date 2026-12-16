@@ -632,3 +632,64 @@ test('flowchart component and frame titles both enlarge at low LoD zoom', async 
     expect(Math.abs(measured.nodeFontSize - expectedNode), `node fontSize @ ${scale}`).toBeLessThanOrEqual(0.5);
   }
 });
+
+test('inline editing wraps long text inside a flowchart Start/End pill instead of scrolling horizontally', async ({ page }) => {
+  const mmd = `flowchart TD
+  startNode(["Review items used and follow-up actions required before closing"]) -->|Yes| nextStep{"Confirm?"}`;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.locator('#canvas-viewport')).toBeVisible();
+  await dropFile(page, 'pill-wrap.mmd', mmd);
+  await expect(page.locator('html')).toHaveAttribute('data-diagram-kind', 'flowchart');
+  await clearSelection(page);
+  await setExactCanvasZoom(page, 1.0);
+
+  const pillTitle = page.locator('.arch-node[data-shape="pill"] .node-title').first();
+  await pillTitle.dblclick();
+
+  const editor = page.locator('.inline-edit-input');
+  await expect(editor).toBeVisible();
+  await expect(editor).toBeFocused();
+
+  const initial = await editor.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      tagName: el.tagName,
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      height: r.height,
+      top: r.top,
+      bottom: r.bottom,
+    };
+  });
+  expect(initial.tagName).toBe('TEXTAREA');
+  expect(initial.scrollWidth).toBeLessThanOrEqual(initial.clientWidth);
+  expect(initial.height).toBeGreaterThan(44);
+
+  const longer = 'Review items used and follow-up actions required before closing this incident report and archiving logs';
+  await editor.fill(longer);
+  const grown = await editor.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      height: r.height,
+      top: r.top,
+      bottom: r.bottom,
+      viewportHeight: window.innerHeight,
+    };
+  });
+  expect(grown.scrollWidth).toBeLessThanOrEqual(grown.clientWidth);
+  expect(grown.height).toBeGreaterThanOrEqual(initial.height);
+  expect(grown.top).toBeGreaterThanOrEqual(0);
+  expect(grown.bottom).toBeLessThanOrEqual(grown.viewportHeight);
+
+  await editor.fill('Start');
+  const shrunk = await editor.evaluate((el) => el.getBoundingClientRect().height);
+  expect(shrunk).toBeLessThan(initial.height);
+
+  await editor.fill('Updated Start Label');
+  await editor.press('Enter');
+  await expect(editor).toHaveCount(0);
+  await expect(pillTitle).toHaveText('Updated Start Label');
+});
