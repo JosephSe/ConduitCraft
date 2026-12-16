@@ -75,7 +75,7 @@ import { chaosDistance, chaosLensActive, chaosStatusOf, isPreview } from './chao
 import { wireTraffic } from '../core/wireTraffic';
 import { scheduleMinimapPaint } from './minimap';
 import { clearGuides, paintGuides } from './guideOverlay';
-import { distancesTo, snapToGuides } from './guides';
+import { distancesTo, laneBottomGuide, snapToGuides } from './guides';
 import {
   toggleEdgeInSelection,
   toggleFrameInSelection,
@@ -257,15 +257,22 @@ function createZoneBanner(zone: DiagramZone): HTMLElement {
       }
       if (resized) {
         const raw = Math.max(vertical ? MIN_LANE_HEIGHT : 160, size + delta);
-        current[vertical ? 'height' : 'width'] = app.snapToGrid ? Math.round(raw / 16) * 16 : Math.round(raw);
+        const guide = vertical && !e.metaKey && !e.ctrlKey
+          ? laneBottomGuide(current, app.doc.zones, app.doc.stageHeight, raw, SNAP_SCREEN_PX / app.scale)
+          : undefined;
+        if (guide) paintGuides({ guides: [guide], spacing: [] });
+        else if (vertical) clearGuides();
+        current[vertical ? 'height' : 'width'] = guide?.pos ?? (app.snapToGrid ? Math.round(raw / 16) * 16 : Math.round(raw));
         paintZoneSize(banner, current);
-        expandStageToFit(app.doc);
         scheduleMinimapPaint();
       }
     });
     const endZoneResize = () => {
       if (!resized) return;
       resized = false;
+      if (vertical) clearGuides();
+      // Keep auto-height lanes stationary as snap targets until the drag ends.
+      expandStageToFit(app.doc);
       endHistoryGesture();
       renderStageSize();
       renderPropertyEditor();

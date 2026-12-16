@@ -3,6 +3,28 @@
  * guide lines to draw. Everything here is pure, in world units, so it is tested without a browser.
  */
 
+import type { DiagramZone } from '../types';
+
+/** Snap only the bottom edge, using the nearest other lane before grid rounding. */
+export function laneBottomGuide(
+  lane: DiagramZone, lanes: readonly DiagramZone[], stageHeight: number, raw: number, threshold: number,
+): Guide | undefined {
+  let best: Guide | undefined;
+  for (const other of lanes) {
+    if (other.id === lane.id) continue;
+    const pos = other.height ?? stageHeight;
+    const distance = Math.abs(pos - raw);
+    if (distance > threshold) continue;
+    threshold = distance;
+    best = {
+      axis: 'y', pos,
+      from: Math.min(lane.x, other.x),
+      to: Math.max(lane.x + lane.width, other.x + other.width),
+    };
+  }
+  return best;
+}
+
 export interface Rect {
   x: number;
   y: number;

@@ -55,7 +55,7 @@ function bracket(g: SVGGElement, axis: 'x' | 'y', start: number, end: number, cr
   }
 }
 
-export function paintGuides(result: GuideResult, distances: Distance[] = []): void {
+export function paintGuides(result: Pick<GuideResult, 'guides' | 'spacing'>, distances: Distance[] = []): void {
   const g = group();
   g.replaceChildren();
   for (const guide of result.guides) {
