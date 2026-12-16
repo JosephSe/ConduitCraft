@@ -1,6 +1,7 @@
 /** A picture of the canvas as it is drawn, not a simplified redraw. */
 import type { StreamTone } from '../types';
 import { TONE_CSS } from '../shared/tones';
+import { wireBadgeWidth } from '../core/wire';
 import { describeDiagram } from '../core/describe';
 import { renderDiagramSvg, ROUGH_FILTER } from '../exporter/diagramSvg';
 import { notesRect, type WorldRect } from './viewportFrame';
@@ -548,6 +549,35 @@ function paintScenario(clone: HTMLElement, frame: StagePictureOptions): void {
 }
 
 /**
+ * At Fit the live labels can be hidden or measured with zoom-dependent font
+ * rounding. Measure their text together outside the camera at native scale.
+ * Only the detached picture gets new rectangles. Keep multiline and protocol
+ * tspans intact so the browser uses the same fonts as the editor.
+ */
+function sizePictureWireLabels(clone: HTMLElement): void {
+  const labels = [...clone.querySelectorAll<SVGTextElement>('#wire-labels-svg .route-pill-text')];
+  if (!labels.length) return;
+  const layer = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  layer.classList.add('wire-labels-layer');
+  layer.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;width:0;height:0';
+  const samples = labels.map((label) => label.cloneNode(true) as SVGTextElement);
+  layer.append(...samples);
+  document.body.appendChild(layer);
+  try {
+    samples.forEach((sample, i) => {
+      const rect = labels[i].parentElement?.querySelector('.route-pill-bg');
+      const measured = sample.getBBox().width;
+      if (!rect || measured <= 0) return;
+      const width = wireBadgeWidth(measured);
+      rect.setAttribute('width', String(width));
+      rect.setAttribute('x', String(-Math.round(width / 2)));
+    });
+  } finally {
+    layer.remove();
+  }
+}
+
+/**
  * SVG of the live stage. Pass pixel width and height to rasterize sharper than
  * the stage's CSS pixels; the viewBox stays in stage coordinates.
  * A dash offset steps animated wires for one GIF frame. Without it, the still
@@ -644,6 +674,7 @@ export function renderStagePictureSvg(
     clone.style.setProperty('--k', '1');
     clone.style.setProperty('--inv-zoom', '1');
     clone.setAttribute('data-lod', 'high');
+    sizePictureWireLabels(clone);
   }
 
   // Output pixels per stage pixel (per screen pixel for the current view), for the title block.

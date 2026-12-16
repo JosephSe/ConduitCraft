@@ -76,12 +76,17 @@ export function wrapWireLabel(text: string, maxTextWidth: number): string[] {
   return lines.length > 0 ? lines : [''];
 }
 
+/** Width of the capsule around a measured or estimated line of wire text. */
+export function wireBadgeWidth(textWidth: number): number {
+  return Math.max(WIRE_BADGE_MIN_WIDTH, Math.ceil(textWidth) + WIRE_BADGE_PAD_X * 2);
+}
+
 /** Measure and wrap a wire badge so its capsule hugs the text tightly with no excess side space. */
 export function layoutWireBadge(
   label: string,
   maxCapsuleWidth?: number,
 ): { lines: string[]; width: number; height: number } {
-  const singleW = Math.max(WIRE_BADGE_MIN_WIDTH, Math.ceil(estimateWireLabelWidth(label)) + WIRE_BADGE_PAD_X * 2);
+  const singleW = wireBadgeWidth(estimateWireLabelWidth(label));
   const hasNewline = /[\r\n]/.test(label);
   if (!hasNewline && (maxCapsuleWidth === undefined || maxCapsuleWidth <= 0 || singleW <= maxCapsuleWidth)) {
     return { lines: [label], width: singleW, height: WIRE_BADGE_SINGLE_HEIGHT };
@@ -93,7 +98,7 @@ export function layoutWireBadge(
     return { lines: [label], width: singleW, height: WIRE_BADGE_SINGLE_HEIGHT };
   }
   const maxLineW = Math.max(...lines.map((line) => estimateWireLabelWidth(line)), 0);
-  const width = Math.max(WIRE_BADGE_MIN_WIDTH, Math.ceil(maxLineW) + WIRE_BADGE_PAD_X * 2);
+  const width = wireBadgeWidth(maxLineW);
   const height = lines.length <= 1 ? WIRE_BADGE_SINGLE_HEIGHT : lines.length * WIRE_BADGE_LINE_HEIGHT + WIRE_BADGE_PAD_Y * 2;
   return { lines, width, height };
 }

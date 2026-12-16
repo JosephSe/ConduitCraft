@@ -7,8 +7,7 @@ import { frameAndDescendantIds, notesInFrames } from '../core/frameOps';
 import { wireEndAngle } from '../core/wireGeom';
 import {
   WIRE_BADGE_LINE_HEIGHT,
-  WIRE_BADGE_MIN_WIDTH,
-  WIRE_BADGE_PAD_X,
+  wireBadgeWidth,
   WIRE_BADGE_PAD_Y,
   WIRE_BADGE_SINGLE_HEIGHT,
 } from '../core/wire';
@@ -1026,7 +1025,7 @@ function createWireGroup(edgeId: string): SVGGElement {
       try {
         const bbox = badgeText.getBBox();
         if (bbox.width > 0) {
-          bw = Math.max(WIRE_BADGE_MIN_WIDTH, Math.ceil(bbox.width) + WIRE_BADGE_PAD_X * 2);
+          bw = wireBadgeWidth(bbox.width);
         }
       } catch {
         // Hidden/unmounted SVG: keep layout estimate.
