@@ -33,7 +33,7 @@ import {
   flowScale,
 } from '../core/wire';
 import sharedCss from '../styles/shared.css?raw';
-import viewerCss from '../styles/viewer.css?raw';
+import viewerCss from '../styles/viewer.css?inline';
 import diagramStylesCss from '../styles/studio/diagramStyles.css?raw';
 import { ROUGH_FILTER } from './diagramSvg';
 import { docLabel, titleBlockFor } from './titleBlock';
@@ -788,6 +788,10 @@ ${colorSchemeBoot}
       function applyTransform() {
         var safe = scale || 1;
         stageWorld.style.zoom = safe;
+        if (document.documentElement.dataset.style === 'blueprint') {
+          stageWorld.style.setProperty('--cam-scale', String(safe));
+          stageWorld.dataset.lod = safe < 0.55 ? 'low' : safe < 0.8 ? 'medium' : 'high';
+        }
         stageWorld.style.transform = 'translate(' + (panX / safe) + 'px, ' + (panY / safe) + 'px)';
         stageWorld.style.setProperty('--k', String(Math.min(1.6, Math.max(1, 0.78 / safe))));
         zoomReadout.textContent = Math.round(safe * 100) + '%';

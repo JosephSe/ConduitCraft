@@ -1,6 +1,7 @@
 /** Stage rendering for zones, notes, wires, and components. */
 import { invalidateChaos } from './chaos';
 import { paintDlqLinks } from './queueBacklog';
+import { loadDiagramStyles } from './diagramStyles';
 import { paintRedline } from './redline';
 import { paintTitleBlockStrip } from './titleBlockStrip';
 import { invalidateInsights } from './insights';
@@ -140,8 +141,10 @@ export function renderAll(rebuildInspector = true): void {
   const style = rootDoc.style;
   const showShadows = rootDoc.showShadows !== false;
   if (workspaceEl) {
-    if (style) workspaceEl.dataset.style = style;
-    else delete workspaceEl.dataset.style;
+    if (style) {
+      void loadDiagramStyles().catch(() => { /* Retry on the next render after reconnecting. */ });
+      workspaceEl.dataset.style = style;
+    } else delete workspaceEl.dataset.style;
     if (!showShadows) workspaceEl.dataset.shadows = 'off';
     else delete workspaceEl.dataset.shadows;
   }

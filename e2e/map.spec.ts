@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { captureExports, clearSelection, openExportDialog, runPaletteCommand } from './helpers';
+import { captureExports, clearSelection, openExportDialog, runPaletteCommand, setExactCanvasZoom } from './helpers';
 
 /** The text of the nth export download. */
 async function exportText(page: import('@playwright/test').Page, count: number): Promise<string> {
@@ -50,6 +50,53 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }, 
         .map((el) => el.textContent),
     );
     expect(cut).toEqual([]);
+  });
+}
+
+for (const example of ['Lumen Relay', 'Load Showcase']) {
+  test(`Blueprint keeps names legible through both zoom thresholds and Fit in ${example}`, async ({ page }) => {
+    await page.goto('/');
+    await runPaletteCommand(page, example);
+    await expect(page.locator('.arch-node').first()).toBeVisible();
+    await clearSelection(page);
+    await page.locator('#zoom-readout').click();
+    await page.locator('#view-style').selectOption('blueprint');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.canvas-shell')).toHaveCSS('background-color', 'rgb(11, 58, 107)');
+
+    const measure = () => page.locator('#stage-world').evaluate(async (world) => {
+      await document.fonts.ready;
+      const scale = Number(world.style.zoom);
+      const titles = [...world.querySelectorAll<HTMLElement>('.arch-node .node-title')];
+      const cut = titles.filter((title) => {
+        const box = title.closest('.arch-node')!.getBoundingClientRect();
+        const r = title.getBoundingClientRect();
+        return title.scrollHeight > title.clientHeight + 1 || title.scrollWidth > title.clientWidth + 1 ||
+          r.left < box.left - 1 || r.top < box.top - 1 || r.right > box.right + 1 || r.bottom > box.bottom + 1;
+      }).map((title) => title.textContent);
+      return { scale, cut, sizes: titles.map((title) => parseFloat(getComputedStyle(title).fontSize) * scale) };
+    });
+
+    for (const [width, height] of [[1440, 900], [1280, 720], [1024, 700]]) {
+      await page.setViewportSize({ width, height });
+      await runPaletteCommand(page, 'Fit');
+      const { cut, sizes } = await measure();
+      expect(sizes.length).toBeGreaterThan(10);
+      expect(cut, `Fit at ${width} × ${height}`).toEqual([]);
+    }
+
+    let previous: number[] = [];
+    for (const zoom of [0.45, 0.54, 0.55, 0.65, 0.79, 0.8, 1]) {
+      await setExactCanvasZoom(page, zoom);
+      const { scale, cut, sizes } = await measure();
+      expect(scale).toBeCloseTo(zoom, 3);
+      expect(cut, `at ${zoom}`).toEqual([]);
+      expect(Math.min(...sizes), `at ${zoom}`).toBeGreaterThanOrEqual(15);
+      if (zoom === 0.55 || zoom === 0.8) {
+        expect(sizes.every((size, i) => size >= previous[i] - 0.5)).toBe(true);
+      }
+      previous = sizes;
+    }
   });
 }
 

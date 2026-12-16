@@ -1,31 +1,32 @@
 # Make Blueprint components easier to read
 
-Keep the deep blue sheet, white drafting lines, transparent shapes and dashed
-wires. Give component names and outlines priority over the grid and secondary
-details. Start with the jump at **55% zoom**, where zooming in makes the
-Sorter title 46% smaller.
+**Implemented.** Blueprint architecture titles now stay at about 15 screen
+pixels from 45% through 100% zoom. At 55%, the Sorter title used to shrink
+from 15.2 to 8.25 px. It now stays at 15.2 px. Icons and subtitles return at
+80%. Pipes omit the footer so it stays clear of the curved ends.
 
-This is a proposal based on commit `96b597c`. The preview uses temporary CSS
-in Chromium. No application changes are included.
+The editor loads the diagram stylesheet when a style is in use. Picture
+exports wait for it. The standalone viewer embeds the same rules, and vector
+SVG uses transparent component outlines. The camera limits are unchanged.
 
 ## What changes on screen
 
-**Current at 54%** — Night Desk and Sorter have dark edges that blend into
+**Before at 54%** — Night Desk and Sorter have dark edges that blend into
 the sheet. Permit has a thin outline.
 
 ![Four connected components with large titles and faint outlines at 54%](images/blueprint-current-54.png)
 
-**Current at 55%** — The card edges brighten, but names shrink as icons and
+**Before at 55%** — The card edges brighten, but names shrink as icons and
 subtitles return.
 
 ![The same four components with much smaller titles at 55%](images/blueprint-current-55.png)
 
-**Proposed at 55%** — Keep the names large and centred, strengthen the
-diamond and quiet the grid. Show the extra details at 80% when there is room.
+**After at 55%** — The production build keeps the names large and centred.
+The diamond has a stronger outline and the grid is quieter.
 
-![Preview with clear white outlines and larger titles at 55%](images/blueprint-preview-55.png)
+![Production build with clear white outlines and larger titles at 55%](images/blueprint-preview-55.png)
 
-### Reproduce the issue
+### Baseline at commit `96b597c`
 
 Open Lumen Relay in Design, choose **Diagram style → Blueprint**, clear
 selection and use Fit. At 1440 × 900 with reduced motion, Chromium fitted
@@ -42,12 +43,11 @@ components on either side of each zoom threshold.
 | 100% | High | 15.00 px | 1.25 px |
 
 Values are computed font size or SVG stroke width multiplied by the stage
-zoom, before pixel rounding. In the preview, Sorter measured 15.2 px at
-49%, 54%, 55%, 65%, 79%, 80% and 100%. No Lumen Relay title overflowed
-its own text box in that sample. The preview still needs checks against
-shape boundaries, longer names, badges and other diagrams.
+zoom, before pixel rounding. The regression tests check component names
+on Lumen Relay and Showcase at both zoom thresholds and at Fit in three
+viewport sizes.
 
-## Implementation order
+## Original implementation plan
 
 ### 1. Keep names readable through zoom changes
 
@@ -125,7 +125,7 @@ dark accent colours from [the stage](../src/styles/studio/stage.css).
    accepting new Blueprint baselines. Other styles should be unchanged.
 
 ```sh
-pnpm exec playwright test --project=chromium e2e/map.spec.ts e2e/diagramStyle.spec.ts e2e/flowchartTypography.spec.ts e2e/exportVisual.spec.ts
+pnpm exec playwright test --project=chromium e2e/map.spec.ts e2e/diagramStyle.spec.ts e2e/flowchartTypography.spec.ts e2e/flowchartMarkers.spec.ts e2e/exportVisual.spec.ts
 pnpm test
 pnpm check:size
 ```

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openExportDialog, openLumenRelay } from './helpers';
+import { clearSelection, openExportDialog, openLumenRelay, setExactCanvasZoom } from './helpers';
 
 // A16. Exports, embeds and shared links must look as good as the studio. These tests export Lumen Relay as SVG,
 // standalone HTML and an animated GIF, draw each file in a clean page and compare it with a committed baseline, so a
@@ -168,6 +168,20 @@ for (const style of ['blueprint', 'print', 'sketch'] as const) {
     await view.evaluate(() => document.fonts.ready.then(() => undefined));
     await expect(view).toHaveScreenshot(`${style}-light-html.png`, { animations: 'disabled', ...TOLERANCE });
 
+    if (style === 'blueprint') {
+      const world = view.locator('#stage-world');
+      const title = view.locator('[data-node="sorter"] .node-title');
+      await expect(world).toHaveAttribute('data-lod', 'low');
+      await expect(view.locator('[data-node="sorter"] .node-top')).toBeHidden();
+      for (let i = 0; i < 3; i++) await view.locator('#btn-zoom-in').click();
+      await expect(world).toHaveAttribute('data-lod', 'medium');
+      const px = await title.evaluate((el) => parseFloat(getComputedStyle(el).fontSize) * Number(document.getElementById('stage-world')!.style.zoom));
+      expect(px).toBeGreaterThanOrEqual(15);
+      for (let i = 0; i < 3; i++) await view.locator('#btn-zoom-in').click();
+      await expect(world).toHaveAttribute('data-lod', 'high');
+      await expect(view.locator('[data-node="sorter"] .node-top')).toBeVisible();
+    }
+
     // The picture exports are drawn from the live stage, so they must carry the style too.
     await view.setContent('<!doctype html><body style="margin:0;background:#fff"><canvas id="frame"></canvas></body>');
     await view.evaluate(async (base64) => {
@@ -299,4 +313,31 @@ test('PNG export renders alternating swimlane bands', async ({ browser }) => {
   expect(stats.bandB / stats.total, JSON.stringify(stats)).toBeGreaterThan(0.1);
   expect(stats.canvasBg / stats.total, JSON.stringify(stats)).toBeGreaterThan(0.01);
   await context.close();
+});
+
+test('Blueprint whole-diagram PNG is identical at Fit and 100%', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await captureExports(page);
+  exported = 0;
+  await page.goto('/');
+  await openLumenRelay(page);
+  await clearSelection(page);
+  await page.locator('#zoom-readout').click();
+  await page.locator('#view-style').selectOption('blueprint');
+  await page.keyboard.press('Escape');
+  await page.locator('#btn-zoom-fit').click();
+  await expect(page.locator('#stage-world')).toHaveAttribute('data-lod', 'low');
+  const png = async () => {
+    await openExportDialog(page);
+    await page.locator('#export-png-scale').selectOption('1');
+    await page.locator('#chk-export-title-block').uncheck();
+    await page.locator('#btn-export-png').click();
+    return Buffer.from(await exportBase64(page, ++exported), 'base64');
+  };
+  const fit = await png();
+  await setExactCanvasZoom(page, 1);
+  await expect(page.locator('#stage-world')).toHaveAttribute('data-lod', 'high');
+  const full = await png();
+  expect(fit.equals(full)).toBe(true);
 });

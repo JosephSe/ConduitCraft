@@ -5,6 +5,7 @@ import { describeDiagram } from '../core/describe';
 import { renderDiagramSvg, ROUGH_FILTER } from '../exporter/diagramSvg';
 import { notesRect, type WorldRect } from './viewportFrame';
 import { titleBlockFor, titleBlockSvg } from '../exporter/titleBlock';
+import { loadDiagramStyles } from './diagramStyles';
 import { app, pageInfo } from './state';
 import { stageWorld, viewport, workspace } from './dom';
 
@@ -379,8 +380,9 @@ async function fetchStylesheet(href: string): Promise<string | null> {
  * stylesheets. Call before `renderStagePictureSvg`. Anything that cannot be read (offline and not cached) falls
  * back: a font to the system face, a stylesheet to its CSSOM rules.
  */
-export function loadPictureFonts(): Promise<void> {
-  if (typeof fetch !== 'function' || typeof document === 'undefined') return Promise.resolve();
+export async function loadPictureFonts(): Promise<void> {
+  if (typeof fetch !== 'function' || typeof document === 'undefined') return;
+  if ((app.levelRoot ?? app.doc).style) await loadDiagramStyles();
   // Stylesheets that load on demand appear later, so each call picks up the new ones.
   const sheets = Promise.all(
     [...document.styleSheets]
@@ -406,7 +408,7 @@ export function loadPictureFonts(): Promise<void> {
     // Try again next time if nothing could be read.
     if (embeddedFonts.size === 0) fontsLoading = null;
   });
-  return Promise.all([sheets, fontsLoading]).then(() => undefined);
+  await Promise.all([sheets, fontsLoading]);
 }
 
 /** Point the font URLs in some CSS at the embedded copies. */

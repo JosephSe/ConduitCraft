@@ -1863,6 +1863,8 @@ body:not([data-animate-wires]) .workspace[data-lens="design"] .conduit-group:not
 /* A plain card (no drawn outline: its button has no <svg> child) shows its colour as a tint and an edge, as shaped components do. Cards in any failure state keep their own colours. */
 .workspace:not([data-diagram-kind="flowchart"]) #stage-world[data-lod="low"] .arch-node:not([data-chaos]) .node-select-hit:not(:has(> svg)) {
   padding: 2px 3px;
+}
+.workspace:not([data-diagram-kind="flowchart"],[data-style="blueprint"]) #stage-world[data-lod="low"] .arch-node:not([data-chaos]) .node-select-hit:not(:has(> svg)) {
   background: color-mix(in oklab, var(--t) 6%, var(--cc-sheet));
   border-color: color-mix(in oklab, var(--t) 50%, var(--cc-sheet));
 }

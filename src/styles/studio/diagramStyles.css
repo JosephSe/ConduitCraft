@@ -7,11 +7,62 @@
 [data-style="blueprint"] :is(.canvas-shell, .stage-world) {
   --cc-canvas: #0b3a6b; --cc-canvas-run: #082c52; --cc-sheet: #0b3a6b; --cc-island: #0b3a6b; --cc-ink: #f4f8ff; --cc-ink-2: #d3e2f6; --cc-ink-3: #b3cbea; --cc-on-ink: #0b3a6b;
   --cc-band-a: rgba(255, 255, 255, 0.05); --cc-band-b: rgba(255, 255, 255, 0.09);
-  --cc-hair: rgba(255, 255, 255, 0.3); --cc-hair-2: rgba(255, 255, 255, 0.65); --cc-dot: rgba(255, 255, 255, 0.18);
+  --cc-hair: rgba(255, 255, 255, 0.3); --cc-hair-2: rgba(255, 255, 255, 0.65); --cc-dot: rgba(255, 255, 255, 0.09);
+  --cc-redline: #ff978f;
 }
 [data-style="blueprint"] .canvas-shell { background-image: linear-gradient(var(--cc-dot) 1px, transparent 1px), linear-gradient(90deg, var(--cc-dot) 1px, transparent 1px); background-size: 24px 24px; }
-[data-style="blueprint"] .stage-world .arch-node:is(:not([data-shape],[data-kind="actor"]),[data-shape="card"],[data-shape="rounded"],[data-shape="pill"]) .node-select-hit,
-[data-style="blueprint"] .stage-world .arch-node:is(:not([data-shape],[data-kind="actor"]),[data-shape="card"],[data-shape="rounded"],[data-shape="pill"]) { background: transparent; border-color: var(--cc-ink); }
+/* Leave emphasis to the connected wires and review marks without losing the other names. */
+[data-style="blueprint"] .arch-node.is-dimmed:not(.is-tag-dimmed) { opacity: 0.8; }
+[data-style="blueprint"][data-lens="review"] .arch-node:not(.is-tag-dimmed, .is-dimmed) { opacity: 0.9; }
+[data-style="blueprint"] .arch-node {
+  --node-accent: var(--cc-ink);
+  --node-accent-soft: var(--cc-hair);
+  --cc-rose: #ffb4bd;
+  --cc-amber: #ffdc8c;
+  --cc-blue: #94dfff;
+  --cc-emerald: #87f3c8;
+}
+[data-style="blueprint"] .arch-node[data-sim-active="true"] { --node-accent: var(--sim-accent, var(--cc-emerald)); }
+/* The editor puts a button inside each node. In the exported viewer the node is the button. */
+[data-style="blueprint"] #stage-world :is(button.arch-node, .node-select-hit):not(:has(> .node-shape-plate, > .actor-figure)) {
+  background-color: transparent;
+  border-width: calc(1.5px * var(--k, 1));
+  border-color: var(--st, var(--node-accent));
+}
+[data-style="blueprint"] #stage-world :is(button.arch-node[data-external="true"], [data-external="true"] .node-select-hit) { border-style: dashed; }
+[data-style="blueprint"] .arch-node[data-external="true"]::after { background: var(--cc-sheet); color: var(--cc-ink); }
+[data-style="blueprint"] [aria-pressed="true"] { --plate-stroke: 3px; }
+[data-style="blueprint"] .arch-node[data-chaos] { --plate-stroke: 2px; }
+[data-style="blueprint"] .arch-node[data-chaos="unreachable"] .node-select-hit { opacity: 1; }
+[data-style="blueprint"] #stage-world .node-shape-geom {
+  stroke: var(--st, var(--node-accent));
+  stroke-width: calc(var(--plate-stroke, 1.75px) * var(--k, 1));
+}
+/* Keep the same apparent type size as detail returns. Only architecture uses map lettering. */
+[data-style="blueprint"]:not([data-diagram-kind="flowchart"]) #stage-world .node-title {
+  font-size: clamp(15px, 15.2px / var(--cam-scale, 1), 34.5px);
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+[data-style="blueprint"]:not([data-diagram-kind="flowchart"]) #stage-world:not([data-lod="high"]) .node-title {
+  font-family: var(--cc-font-map);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  text-align: center;
+  white-space: normal;
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+[data-style="blueprint"]:not([data-diagram-kind="flowchart"]) #stage-world:not([data-lod="high"]) :is(.node-top, .node-sub, .node-footer, .actor-role) { display: none; }
+[data-style="blueprint"]:not([data-diagram-kind="flowchart"]) #stage-world:not([data-lod="high"]) :is(button.arch-node, .node-select-hit) {
+  justify-content: center;
+  padding: 2px 3px;
+}
+/* The cap and curved ends of a pipe leave no room for a second row of metadata. */
+[data-style="blueprint"] .arch-node[data-shape="pipe"] .node-footer { display: none; }
 /* Wires are told apart by dash pattern, not colour. */
 [data-style="blueprint"] .conduit-group { --t: #f4f8ff; }
 [data-style="blueprint"] .conduit-group[data-tone="emerald"] .conduit-rail { stroke-dasharray: 10 5; }
@@ -30,7 +81,6 @@
 [data-style="print"] .stage-world .arch-node:not([data-kind="actor"]) .node-select-hit,
 [data-style="print"] .stage-world .arch-node:not([data-shape],[data-kind="actor"]) { background: transparent; }
 :is([data-style="blueprint"],[data-style="print"]) .stage-world :is(.node-shape-geom,.actor-shape) { fill: none; }
-[data-style="blueprint"] .stage-world .node-shape-geom { stroke: var(--cc-ink); }
 [data-style="print"] .stage-world .conduit-group .conduit-rail { stroke-width: calc(2.5px * var(--k, 1)); }
 [data-style="sketch"] :is(.canvas-shell, .stage-world) {
   --cc-canvas: #fbf8f1; --cc-canvas-run: #f1ecde; --cc-sheet: #fffdf8; --cc-island: #fffdf8; --cc-ink: #2b2a28; --cc-ink-2: #4a4843; --cc-ink-3: #625f58; --cc-on-ink: #fffdf8;

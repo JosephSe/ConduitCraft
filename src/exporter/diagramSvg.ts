@@ -37,6 +37,7 @@ export type SvgScheme = 'light' | 'dark';
 
 /** The studio's colours for each scheme, resolved to plain values because an exported file has no stylesheet. */
 interface Palette {
+  transparentPlates?: boolean;
   canvas: string;
   surface: string;
   bandA: string;
@@ -66,10 +67,12 @@ const PALETTES: Record<SvgScheme | DiagramStyle, Palette> = {
   },
   // Diagram styles (Y1, 8.8). Blueprint is one ink on a cyanotype sheet; Print is black on white with colour on wires.
   blueprint: {
+    transparentPlates: true,
     canvas: '#0b3a6b', surface: '#0b3a6b', bandA: 'rgba(255,255,255,0.05)', bandB: 'rgba(255,255,255,0.09)', elevated: '#134a82', ink: '#f4f8ff', secondary: '#d3e2f6', muted: '#b3cbea', border: '#f4f8ff', subtle: '#2a5a92',
     tone: { blue: '#f4f8ff', emerald: '#f4f8ff', rose: '#f4f8ff', violet: '#f4f8ff', amber: '#f4f8ff', cyan: '#f4f8ff', fuchsia: '#f4f8ff' },
   },
   print: {
+    transparentPlates: true,
     canvas: '#ffffff', surface: '#ffffff', bandA: '#ffffff', bandB: '#ffffff', elevated: '#f3f3f3', ink: '#000000', secondary: '#222222', muted: '#444444', border: '#555555', subtle: '#dddddd',
     tone: { blue: '#1d4ed8', emerald: '#047857', rose: '#be123c', violet: '#5b21b6', amber: '#b45309', cyan: '#0b7c9e', fuchsia: '#b5179e' },
   },
@@ -123,8 +126,8 @@ function escapeXml(value: unknown): string {
 }
 
 /** The outline of a node. Something someone else runs gets a dashed stroke and a small EXTERNAL label (K7). */
-function nodeOutline(node: DiagramNode, pal: Palette, isSelected = false, direction: 'LR' | 'TD' = 'LR', isPrint = false): string {
-  const outline = nodeOutlineBase(node, pal, isSelected, direction, isPrint);
+function nodeOutline(node: DiagramNode, pal: Palette, isSelected = false, direction: 'LR' | 'TD' = 'LR'): string {
+  const outline = nodeOutlineBase(node, pal, isSelected, direction);
   if (!node.external) return outline;
   const dashed = outline.replace(/ stroke-width="/g, ' stroke-dasharray="6 4" stroke-width="');
   const label = `<text x="${node.x + node.width - 14}" y="${node.y - 6}" text-anchor="end" font-family="${SANS}" font-size="11" font-weight="600" fill="${pal.muted}">External</text>`;
@@ -148,18 +151,18 @@ function statusBadgeSvg(node: DiagramNode, pal: Palette): string {
   return `<g><rect x="${bx}" y="${by}" width="${w}" height="18" rx="9" fill="${pal.surface}" stroke="${pal.border}" stroke-width="1"/><circle cx="${bx + 9}" cy="${by + 9}" r="3" fill="${dotColor}"/><text x="${bx + 16}" y="${by + 12.5}" font-family="${SANS}" font-size="10" font-weight="600" fill="${pal.ink}">${escapeXml(label)}</text></g>`;
 }
 
-function nodeOutlineBase(node: DiagramNode, pal: Palette, isSelected = false, direction: 'LR' | 'TD' = 'LR', isPrint = false): string {
+function nodeOutlineBase(node: DiagramNode, pal: Palette, isSelected = false, direction: 'LR' | 'TD' = 'LR'): string {
   const { x, y, width, height } = node;
   const shape = drawnShape(node.kind, node.shape) || 'card';
   const accent = pal.tone[node.accent] || pal.tone.blue;
   const strokeColor = isSelected ? accent : pal.border;
   const strokeWidth = isSelected ? '2.75' : '1.75';
   const tinted = node.kind === 'core' || node.kind === 'gate' || node.kind === 'store';
-  const fill = isPrint ? 'none' : tinted ? mix(accent, pal.surface, 0.09) : pal.surface;
+  const fill = pal.transparentPlates ? 'none' : tinted ? mix(accent, pal.surface, 0.09) : pal.surface;
   if (storeDrawsCylinder(node.kind, node.shape)) {
     const c = cylinderPlate(width, height, storeDrawsBucket(node.kind, node.shape));
-    const body = isPrint ? 'none' : mix(accent, pal.surface, 0.16);
-    const lid = isPrint ? 'none' : mix(accent, pal.surface, 0.07);
+    const body = pal.transparentPlates ? 'none' : mix(accent, pal.surface, 0.16);
+    const lid = pal.transparentPlates ? 'none' : mix(accent, pal.surface, 0.07);
     return (
       `<g transform="translate(${x} ${y})"><path d="${c.body}" fill="${body}" stroke="${strokeColor}" stroke-width="${strokeWidth}" stroke-linejoin="round"/>` +
       `<ellipse cx="${c.cx}" cy="${c.cy}" rx="${c.rx}" ry="${c.ry}" fill="${lid}" stroke="${strokeColor}" stroke-width="${strokeWidth}"/></g>`
@@ -167,8 +170,8 @@ function nodeOutlineBase(node: DiagramNode, pal: Palette, isSelected = false, di
   }
   if (queueDrawsPipe(node.kind, node.shape)) {
     const p = pipePlate(width, height, streamLanes(node));
-    const body = isPrint ? 'none' : mix(accent, pal.surface, 0.1);
-    const cap = isPrint ? 'none' : mix(accent, pal.surface, 0.2);
+    const body = pal.transparentPlates ? 'none' : mix(accent, pal.surface, 0.1);
+    const cap = pal.transparentPlates ? 'none' : mix(accent, pal.surface, 0.2);
     return (
       `<g transform="translate(${x} ${y})"><path d="${p.body}" fill="${body}" stroke="${strokeColor}" stroke-width="${strokeWidth}" stroke-linejoin="round"/>` +
       (p.lanes ? `<path d="${p.lanes}" fill="none" stroke="${strokeColor}" stroke-width="1" opacity="0.4"/>` : '') +
@@ -320,7 +323,7 @@ function actorMarkup(node: DiagramNode, pal: Palette): string {
   const image = sanitizeIconImage(node.iconImage);
   const figure = image
     ? `<image x="${cx - 38}" y="${fy}" width="76" height="${figureH}" href="${escapeXml(image)}" xlink:href="${escapeXml(image)}" preserveAspectRatio="xMidYMid meet"/>`
-    : `<g transform="translate(${fx} ${fy}) scale(${scale})" fill="${pal.canvas}" stroke="${color}" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="35" cy="18" r="12.5"/><path d="M 14 74 C 14 53 22.5 38 35 38 C 47.5 38 56 53 56 74 C 56 77.5 53 79.5 49 79.5 H 21 C 17 79.5 14 77.5 14 74 Z"/></g>`;
+    : `<g transform="translate(${fx} ${fy}) scale(${scale})" fill="${pal === PALETTES.blueprint ? 'none' : pal.canvas}" stroke="${color}" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="35" cy="18" r="12.5"/><path d="M 14 74 C 14 53 22.5 38 35 38 C 47.5 38 56 53 56 74 C 56 77.5 53 79.5 49 79.5 H 21 C 17 79.5 14 77.5 14 74 Z"/></g>`;
   return `${figure}<rect x="${cx - w / 2}" y="${captionY - 16}" width="${w}" height="${node.subtitle ? 36 : 24}" rx="10" fill="${pal.surface}" stroke="${pal.border}"/><text x="${cx}" y="${captionY}" text-anchor="middle" font-family="${SANS}" font-size="15" font-weight="700" fill="${pal.ink}">${caption}</text>${role}`;
 }
 
@@ -397,7 +400,7 @@ function flowchartPlate(
     node.shape === 'card'
       ? `<rect x="${node.x + 5}" y="${node.y + 5}" width="${node.width - 10}" height="${node.height - 10}" rx="8" fill="none" stroke="${pal.border}" stroke-width="1"/>`
       : '';
-  return `<g${opacityAttr}>${nodeOutline(node, pal, isSelected, direction, isPrint)}${rule}${mark}${titleEl}${sub}${flowchartMarkersSvg(node, pal, isPrint)}</g>`;
+  return `<g${opacityAttr}>${nodeOutline(node, pal, isSelected, direction)}${rule}${mark}${titleEl}${sub}${flowchartMarkersSvg(node, pal, isPrint)}</g>`;
 }
 
 function nodeMarkup(
@@ -427,7 +430,7 @@ function nodeMarkup(
   if (cylinder || CENTERED.has(drawnShape(node.kind, node.shape) ?? '')) {
     // The canvas hides a drum's eyebrow and icon, so its text is just the title, subtitle and footer.
     const text = cylinder ? { ...node, eyebrow: '', y: node.y + 10, height: node.height - 10 } : node;
-    return `<g${opacityAttr}>${nodeOutline(node, pal, isSelected, direction, isPrint)}${centeredText(text, pal)}${statusBadge}</g>`;
+    return `<g${opacityAttr}>${nodeOutline(node, pal, isSelected, direction)}${centeredText(text, pal)}${statusBadge}</g>`;
   }
 
   // A pipe keeps its text clear of the rounded ends and the outlet cap.
@@ -470,7 +473,7 @@ function nodeMarkup(
 
   return [
     `<g${opacityAttr}>`,
-    nodeOutline(outlineNode, pal, isSelected, direction, isPrint),
+    nodeOutline(outlineNode, pal, isSelected, direction),
     iconMarkup(node, x + 14, y + 14, iconSize, pal),
     corner,
     `<text x="${x + 16}" y="${titleY}" font-family="${SANS}" font-size="${titleSize}" font-weight="700" fill="${pal.ink}">${escapeXml(node.title)}</text>`,
