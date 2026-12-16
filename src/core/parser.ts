@@ -1,3 +1,4 @@
+import { laneHeight } from './swimlane';
 import yaml from 'js-yaml';
 import type {
   ComponentStatus,
@@ -151,6 +152,7 @@ interface RawBlueprintMeta {
     subtitle?: string;
     x?: number;
     width?: number;
+    height?: number;
   }>;
   notesCards?: Array<{
     id?: string;
@@ -1645,6 +1647,7 @@ export function importMermaidOrBlueprint(rawInput: string, options: ImportOption
         subtitle: z.subtitle || '',
         x: typeof z.x === 'number' ? z.x : 48 + idx * 360,
         width: typeof z.width === 'number' ? z.width : 320,
+        ...laneHeight(z.height),
       });
     });
   } else if (effectiveSubgraphs === 'frames' && !levelPlan && parsedMermaid.subgraphs.length > 0 && !explicitFrames) {
@@ -2116,6 +2119,7 @@ function buildFrontmatter(doc: DiagramDocument, shell: boolean, depth = 0): Reco
       subtitle: z.subtitle,
       x: Math.round(z.x),
       width: Math.round(z.width),
+      ...laneHeight(z.height),
     }));
   }
 

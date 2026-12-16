@@ -220,6 +220,7 @@
 
   /* Swimlane Zone Banners (V4 MP1: alternating rounded-28 bands, display headings) */
   .zone-banner {
+    --lane-height: var(--zh, calc(var(--stage-h, 0) * 1px));
     position: absolute;
     top: 0;
     left: calc(var(--zx) * 1px);
@@ -246,7 +247,7 @@
     content: '';
     position: absolute;
     inset: 0 4px auto 4px;
-    block-size: calc(var(--stage-h, 0) * 1px);
+    block-size: var(--lane-height);
     z-index: -1;
     border-radius: 28px;
     background: var(--cc-band-a, var(--cc-sheet));
@@ -301,6 +302,23 @@
   }
 
   .workspace[data-mode="design"] .zone-banner .zone-resize-handle {
+    display: block;
+  }
+
+  .zone-height-handle {
+    display: none;
+    position: absolute;
+    left: 50%;
+    top: var(--lane-height);
+    transform: translate(-50%, -100%);
+    width: calc(48px * var(--k, 1));
+    height: calc(22px * var(--k, 1));
+    cursor: ns-resize;
+    touch-action: none;
+    background: linear-gradient(var(--cc-blue) 0 0) center / 72% 4px no-repeat;
+  }
+
+  .workspace[data-mode="design"] .zone-banner.is-selected .zone-height-handle:not([hidden]) {
     display: block;
   }
 

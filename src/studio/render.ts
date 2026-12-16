@@ -187,18 +187,7 @@ export function renderAll(rebuildInspector = true): void {
     `${app.doc.nodes.length} ${app.doc.nodes.length === 1 ? 'component' : 'components'}, ${app.doc.edges.length} ${app.doc.edges.length === 1 ? 'wire' : 'wires'}`,
   );
 
-  stageWorld.style.width = `${app.doc.stageWidth}px`;
-  stageWorld.style.height = `${app.doc.stageHeight}px`;
-  stageWorld.style.setProperty('--stage-h', String(app.doc.stageHeight));
-  wiresSvg.setAttribute('viewBox', `0 0 ${app.doc.stageWidth} ${app.doc.stageHeight}`);
-  wiresSvg.setAttribute('width', String(app.doc.stageWidth));
-  wiresSvg.setAttribute('height', String(app.doc.stageHeight));
-  wireLabelsSvg?.setAttribute('viewBox', `0 0 ${app.doc.stageWidth} ${app.doc.stageHeight}`);
-  wireLabelsSvg?.setAttribute('width', String(app.doc.stageWidth));
-  wireLabelsSvg?.setAttribute('height', String(app.doc.stageHeight));
-  wireHandlesSvg.setAttribute('viewBox', `0 0 ${app.doc.stageWidth} ${app.doc.stageHeight}`);
-  wireHandlesSvg.setAttribute('width', String(app.doc.stageWidth));
-  wireHandlesSvg.setAttribute('height', String(app.doc.stageHeight));
+  renderStageSize();
 
   paintFrames();
   renderZones();
@@ -313,4 +302,19 @@ export function renderMatrixTable(): void {
       cells[4].textContent = node.interfaceLabel;
     },
   );
+}
+
+export function renderStageSize(): void {
+  stageWorld.style.width = `${app.doc.stageWidth}px`;
+  stageWorld.style.height = `${app.doc.stageHeight}px`;
+  stageWorld.style.setProperty('--stage-h', String(app.doc.stageHeight));
+  wiresSvg.setAttribute('viewBox', `0 0 ${app.doc.stageWidth} ${app.doc.stageHeight}`);
+  wiresSvg.setAttribute('width', String(app.doc.stageWidth));
+  wiresSvg.setAttribute('height', String(app.doc.stageHeight));
+  wireLabelsSvg?.setAttribute('viewBox', `0 0 ${app.doc.stageWidth} ${app.doc.stageHeight}`);
+  wireLabelsSvg?.setAttribute('width', String(app.doc.stageWidth));
+  wireLabelsSvg?.setAttribute('height', String(app.doc.stageHeight));
+  wireHandlesSvg.setAttribute('viewBox', `0 0 ${app.doc.stageWidth} ${app.doc.stageHeight}`);
+  wireHandlesSvg.setAttribute('width', String(app.doc.stageWidth));
+  wireHandlesSvg.setAttribute('height', String(app.doc.stageHeight));
 }

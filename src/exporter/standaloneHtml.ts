@@ -273,7 +273,7 @@ export function generateStandaloneHtml(doc: DiagramDocument, options?: Standalon
       const isSel = isMulti && selectedZones.has(z.id);
       const selCls = isSel ? ' is-selected' : '';
       return `
-      <div class="zone-banner${selCls}" data-zone-id="${escapeHtml(z.id)}" style="--zx: ${z.x}; --zw: ${z.width};" aria-hidden="true">
+      <div class="zone-banner${selCls}" data-zone-id="${escapeHtml(z.id)}" style="--zx: ${z.x}; --zw: ${z.width};${z.height ? ` --zh: ${z.height}px;` : ''}" aria-hidden="true">
         <span class="zone-title"><span class="zone-num">${escapeHtml(z.number)}</span> ${escapeHtml(z.title)}</span>
         <span class="zone-sub">${escapeHtml(z.subtitle)}</span>
       </div>`;

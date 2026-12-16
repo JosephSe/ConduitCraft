@@ -555,7 +555,7 @@ export function renderDiagramSvg(
       const sub = zone.subtitle
         ? `<text x="${zone.x + zone.width - 20}" y="34" text-anchor="end" font-family="${SANS}" font-size="12" fill="${pal.muted}">${escapeXml(zone.subtitle)}</text>`
         : '';
-      return `<g><rect x="${zone.x + 4}" y="0" width="${Math.max(0, zone.width - 8)}" height="${height}" rx="28" fill="${i % 2 === 0 ? pal.bandA : pal.bandB}"${strokeAttr}/><text x="${zone.x + 20}" y="34" font-family="${MAP_FONT}" font-size="17" font-weight="700" fill="${pal.ink}"><tspan font-weight="300" fill="${pal.muted}">${escapeXml(zone.number)}</tspan> ${escapeXml(zone.title)}</text>${sub}</g>`;
+      return `<g><rect x="${zone.x + 4}" y="0" width="${Math.max(0, zone.width - 8)}" height="${zone.height ?? height}" rx="28" fill="${i % 2 === 0 ? pal.bandA : pal.bandB}"${strokeAttr}/><text x="${zone.x + 20}" y="34" font-family="${MAP_FONT}" font-size="17" font-weight="700" fill="${pal.ink}"><tspan font-weight="300" fill="${pal.muted}">${escapeXml(zone.number)}</tspan> ${escapeXml(zone.title)}</text>${sub}</g>`;
     })
     .join('');
 

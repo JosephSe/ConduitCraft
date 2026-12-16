@@ -85,7 +85,7 @@
     display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem;
     font-family: var(--cc-font-map); font-size: calc(17px * var(--k, 1)); font-weight: 700; line-height: 1.1; letter-spacing: -0.01em; color: var(--cc-ink); pointer-events: none;
   }
-  .zone-banner::before { content: ''; position: absolute; inset: 0 4px auto 4px; block-size: var(--stage-h); z-index: -1; border-radius: 28px; background: var(--cc-band-a, var(--cc-sheet)); }
+  .zone-banner::before { content: ''; position: absolute; inset: 0 4px auto 4px; block-size: var(--zh, var(--stage-h)); z-index: -1; border-radius: 28px; background: var(--cc-band-a, var(--cc-sheet)); }
   .zone-banner:nth-child(even)::before { background: var(--cc-band-b, var(--cc-canvas)); }
   .zone-banner.is-selected { border-radius: 8px; box-shadow: 0 0 0 2px var(--cc-blue); }
   .zone-banner .zone-num { font-family: var(--cc-font-map); font-variant-numeric: tabular-nums; color: var(--cc-ink-3); font-weight: 300; }

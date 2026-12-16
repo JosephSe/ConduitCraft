@@ -1,3 +1,4 @@
+import { laneHeight } from '../core/swimlane';
 /** Single-file JSON snapshot of a studio document. */
 import type {
   DiagramDocument,
@@ -185,6 +186,7 @@ function coerceZone(raw: unknown, index: number): DiagramZone | null {
     subtitle: str(raw.subtitle),
     x: num(raw.x),
     width: num(raw.width, 320) || 320,
+    ...laneHeight(raw.height),
   };
 }
 

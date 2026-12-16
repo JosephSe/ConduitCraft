@@ -258,7 +258,7 @@ export function resolveCssVariables(
 export function cleanClonedStage(clone: HTMLElement, options?: { preserveSelection?: boolean }): void {
   // 1. Remove interactive handles and ports
   const handlesAndPorts = clone.querySelectorAll(
-    '.drag-handle, .node-drag-handle, .sim-drag-handle, .node-port, .waypoint-handle, .conduit-waypoint-handle, .wire-handle, .flow-spur, #wire-handles-svg'
+    '.zone-height-handle, .zone-resize-handle, .drag-handle, .node-drag-handle, .sim-drag-handle, .node-port, .waypoint-handle, .conduit-waypoint-handle, .wire-handle, .flow-spur, #wire-handles-svg'
   );
   handlesAndPorts.forEach((el) => el.remove());
   // Traffic beads are live-only: a picture draws the CSS capsule train instead (see trafficBeads.ts).

@@ -1526,6 +1526,7 @@ export function autoLayoutDocument(doc: DiagramDocument, options?: AutoLayoutOpt
 export function expandStageToFit(doc: DiagramDocument): void {
   const maxNodeR = doc.nodes.length > 0 ? Math.max(...doc.nodes.map((n) => n.x + n.width)) : 1200;
   const maxNodeB = doc.nodes.length > 0 ? Math.max(...doc.nodes.map((n) => n.y + n.height)) : 700;
+  const maxZoneB = Math.max(0, ...doc.zones.map((z) => z.height ?? 0));
   const maxZoneR = doc.zones.length > 0 ? Math.max(...doc.zones.map((z) => z.x + z.width)) : 0;
   const maxNotesR = doc.notesCards.length > 0 ? Math.max(...doc.notesCards.map((c) => c.x + notesCardWidth(c) + 6)) : 0;
   const maxNotesB = doc.notesCards.length > 0
@@ -1546,7 +1547,7 @@ export function expandStageToFit(doc: DiagramDocument): void {
   const maxFrameB = frames.length > 0 ? Math.max(...frames.map((f) => f.y + f.height)) : 0;
 
   doc.stageWidth = Math.max(doc.stageWidth || 0, 1680, maxNodeR + 140, maxZoneR + 96, maxNotesR + 96, maxEdgeR, maxFrameR + 96);
-  doc.stageHeight = Math.max(doc.stageHeight || 0, 920, maxNodeB + 160, maxNotesB + 120, maxEdgeB, maxFrameB + 96);
+  doc.stageHeight = Math.max(doc.stageHeight || 0, 920, maxNodeB + 160, maxZoneB + 96, maxNotesB + 120, maxEdgeB, maxFrameB + 96);
 }
 
 export function getEffectiveSimulations(doc: DiagramDocument): SimulationScenario[] {

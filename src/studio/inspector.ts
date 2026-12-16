@@ -1,3 +1,4 @@
+import { MIN_LANE_HEIGHT } from '../core/swimlane';
 /** Design-mode property editor and Data View telemetry inspector. */
 import { helpButton } from './helpPopover';
 import {
@@ -34,6 +35,7 @@ import {
 import {
   applySelection,
   renderAll,
+  renderStageSize,
   renderMatrixTable,
   renderNotesCards,
   renderWiresOnly,
@@ -2684,6 +2686,21 @@ export function renderPropertyEditor(): void {
     propSelectionActions.hidden = false;
     btnPropDuplicate.hidden = false;
 
+    const height = makeTextInput(String(zone.height ?? ''), (value) => {
+      const px = Number(value);
+      if (!value.trim()) delete zone.height;
+      else if (Number.isInteger(px) && px >= MIN_LANE_HEIGHT) zone.height = px;
+      else return;
+      expandStageToFit(app.doc);
+      renderStageSize();
+      renderZones();
+    }, { identifier: true });
+    height.placeholder = 'Auto';
+    height.title = `Minimum ${MIN_LANE_HEIGHT} px. Clear to fill the canvas.`;
+    height.inputMode = 'numeric';
+    height.disabled = !!zone.locked;
+    height.addEventListener('blur', () => { height.value = String(zone.height ?? ''); });
+
     body.append(
       makeField(
         'prop-zone-num',
@@ -2714,6 +2731,7 @@ export function renderPropertyEditor(): void {
         ),
         { unit: 'px' },
       ),
+      makeField('prop-zone-height', 'Height', height, { unit: 'px' }),
     );
 
     header = makeCardHeader({
