@@ -1,4 +1,4 @@
-import type { NodeIconName } from '../types';
+import type { FlowchartMarker, NodeIconName } from '../types';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -136,20 +136,18 @@ export function normalizeIconName(raw: string | undefined, fallback: NodeIconNam
   return key in ICON_PRIMITIVES ? key : fallback;
 }
 
-/** The shapes of a built-in icon as SVG markup in a 24 x 24 box, drawn with stroke only. Used by the SVG export. */
-export function nodeIconShapes(icon: NodeIconName): string {
-  const primitives = ICON_PRIMITIVES[icon] || ICON_PRIMITIVES.server;
+function primitivesToMarkup(primitives: readonly SvgPrimitive[]): string {
   return primitives
-    .map((prim) => {
-      const attrs = Object.entries(prim.attrs)
+    .map((p) => {
+      const attrs = Object.entries(p.attrs)
         .map(([k, v]) => `${k}="${v}"`)
         .join(' ');
-      return `<${prim.tag} ${attrs}/>`;
+      return `<${p.tag} ${attrs}/>`;
     })
     .join('');
 }
 
-export function createNodeIconSvg(icon: NodeIconName, size = 18): SVGSVGElement {
+function createPrimitivesSvg(primitives: readonly SvgPrimitive[], size: number): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('width', String(size));
   svg.setAttribute('height', String(size));
@@ -160,16 +158,62 @@ export function createNodeIconSvg(icon: NodeIconName, size = 18): SVGSVGElement 
   svg.setAttribute('stroke-linecap', 'round');
   svg.setAttribute('stroke-linejoin', 'round');
   svg.setAttribute('aria-hidden', 'true');
-
-  const primitives = ICON_PRIMITIVES[icon] || ICON_PRIMITIVES.server;
   for (const prim of primitives) {
     const el = document.createElementNS(SVG_NS, prim.tag);
-    for (const [k, v] of Object.entries(prim.attrs)) {
-      el.setAttribute(k, v);
-    }
+    for (const [k, v] of Object.entries(prim.attrs)) el.setAttribute(k, v);
     svg.appendChild(el);
   }
   return svg;
+}
+
+const FLOWCHART_MARKER_PRIMITIVES: Record<FlowchartMarker, SvgPrimitive[]> = {
+  human: [
+    { tag: 'circle', attrs: { cx: '8', cy: '6.5', r: '2.75' } },
+    { tag: 'path', attrs: { d: 'M2.5 19c0-2.8 2-4.8 5.5-4.8 1.2 0 2.3.3 3.2.9' } },
+    { tag: 'path', attrs: { d: 'M13 10.5h7.5a1 1 0 0 1 1 1V17h-9.5v-5.5a1 1 0 0 1 1-1Z' } },
+    { tag: 'path', attrs: { d: 'M11 19h11' } },
+  ],
+  slow: [
+    { tag: 'circle', attrs: { cx: '12', cy: '13.5', r: '7.5' } },
+    { tag: 'path', attrs: { d: 'M9.5 2.5h5M12 2.5V6' } },
+    { tag: 'path', attrs: { d: 'm17.5 8 1.8-1.8' } },
+    { tag: 'path', attrs: { d: 'M12 13.5V9.5M12 13.5l2.8 1.6' } },
+  ],
+  ai: ICON_PRIMITIVES.spark,
+  approval: ICON_PRIMITIVES.shield,
+  warning: [
+    { tag: 'path', attrs: { d: 'M10.3 3.8 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0Z' } },
+    { tag: 'path', attrs: { d: 'M12 9v4M12 17h.01' } },
+  ],
+  external: ICON_PRIMITIVES.globe,
+  notify: [
+    { tag: 'rect', attrs: { x: '3', y: '5', width: '18', height: '14', rx: '2' } },
+    { tag: 'path', attrs: { d: 'm3 7 9 6 9-6' } },
+  ],
+};
+
+/** The shapes of a flowchart marker icon in a 24 x 24 box, drawn with stroke only. Used by the SVG export. */
+export function flowchartMarkerShapes(marker: FlowchartMarker): string {
+  return primitivesToMarkup(FLOWCHART_MARKER_PRIMITIVES[marker] || FLOWCHART_MARKER_PRIMITIVES.human);
+}
+
+/** Creates an inline SVG element for a flowchart step marker icon. */
+export function createFlowchartMarkerSvg(marker: FlowchartMarker, size = 12): SVGSVGElement {
+  return createPrimitivesSvg(FLOWCHART_MARKER_PRIMITIVES[marker] || FLOWCHART_MARKER_PRIMITIVES.human, size);
+}
+
+/** Renders HTML SVG markup for a flowchart step marker icon. */
+export function renderFlowchartMarkerMarkup(marker: FlowchartMarker, size = 12): string {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${ICON_BOX} ${ICON_BOX}" fill="none" stroke="currentColor" stroke-width="${ICON_STROKE}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${flowchartMarkerShapes(marker)}</svg>`;
+}
+
+/** The shapes of a built-in icon as SVG markup in a 24 x 24 box, drawn with stroke only. Used by the SVG export. */
+export function nodeIconShapes(icon: NodeIconName): string {
+  return primitivesToMarkup(ICON_PRIMITIVES[icon] || ICON_PRIMITIVES.server);
+}
+
+export function createNodeIconSvg(icon: NodeIconName, size = 18): SVGSVGElement {
+  return createPrimitivesSvg(ICON_PRIMITIVES[icon] || ICON_PRIMITIVES.server, size);
 }
 
 export function createHumanOutlineSvg(compact = false): SVGSVGElement {
@@ -195,16 +239,7 @@ export function createHumanOutlineSvg(compact = false): SVGSVGElement {
 }
 
 export function renderIconMarkup(icon: NodeIconName, size = 18): string {
-  const primitives = ICON_PRIMITIVES[icon] || ICON_PRIMITIVES.server;
-  const inner = primitives
-    .map((p) => {
-      const attrs = Object.entries(p.attrs)
-        .map(([k, v]) => `${k}="${v}"`)
-        .join(' ');
-      return `<${p.tag} ${attrs}/>`;
-    })
-    .join('');
-  return `<svg width="${size}" height="${size}" viewBox="0 0 ${ICON_BOX} ${ICON_BOX}" fill="none" stroke="currentColor" stroke-width="${ICON_STROKE}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${ICON_BOX} ${ICON_BOX}" fill="none" stroke="currentColor" stroke-width="${ICON_STROKE}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${nodeIconShapes(icon)}</svg>`;
 }
 
 export function renderHumanOutlineMarkup(): string {

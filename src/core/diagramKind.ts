@@ -2,10 +2,44 @@
  * Flowchart pages share the architecture document. Absent `diagramKind` means an architecture map.
  * Pure and DOM-free. Does not import layout, so layout can call `flowchartNodeSize` without a cycle.
  */
-import type { DiagramKind, NodeShape } from '../types';
+import type { DiagramKind, FlowchartMarker, NodeShape, StreamTone } from '../types';
 import { fitFlowchartNodeSize } from './flowchartText';
 
-export type { DiagramKind };
+export type { DiagramKind, FlowchartMarker };
+
+export interface FlowchartMarkerMeta {
+  id: FlowchartMarker;
+  label: string;
+  description: string;
+  tone: StreamTone;
+}
+
+/** Ordered flowchart step markers: rendered in this canonical order on nodes and in the Inspector. */
+export const FLOWCHART_MARKERS: readonly FlowchartMarkerMeta[] = [
+  { id: 'human', label: 'Human', description: 'Human in the loop (person at computer)', tone: 'violet' },
+  { id: 'slow', label: 'Slow', description: 'Slow step — takes time to complete', tone: 'amber' },
+  { id: 'ai', label: 'AI / Auto', description: 'Automated or AI-assisted step', tone: 'cyan' },
+  { id: 'approval', label: 'Approval', description: 'Approval or sign-off gate', tone: 'emerald' },
+  { id: 'warning', label: 'Bottleneck', description: 'Risk, bottleneck, or manual fallback', tone: 'rose' },
+  { id: 'external', label: 'External', description: 'External service or webhook', tone: 'blue' },
+  { id: 'notify', label: 'Notify', description: 'Sends notification, email, or alert', tone: 'fuchsia' },
+];
+
+export const FLOWCHART_MARKER_BY_ID: Readonly<Record<FlowchartMarker, FlowchartMarkerMeta>> = Object.fromEntries(
+  FLOWCHART_MARKERS.map((m) => [m.id, m]),
+) as Readonly<Record<FlowchartMarker, FlowchartMarkerMeta>>;
+
+/** Toggles `marker` and returns active markers in canonical `FLOWCHART_MARKERS` order, or undefined when empty. */
+export function toggleFlowchartMarker(
+  current: readonly FlowchartMarker[] | undefined,
+  marker: FlowchartMarker,
+): FlowchartMarker[] | undefined {
+  const active = new Set(current ?? []);
+  if (active.has(marker)) active.delete(marker);
+  else active.add(marker);
+  const next = FLOWCHART_MARKERS.map((m) => m.id).filter((id) => active.has(id));
+  return next.length ? next : undefined;
+}
 
 export const FLOWCHART_SHAPES = ['pill', 'rounded', 'diamond', 'trapezoid', 'hexagon', 'card'] as const;
 

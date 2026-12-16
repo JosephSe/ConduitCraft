@@ -2,9 +2,10 @@
  * Tags, ownership, links and the custom legend (F-26, F-27): what they mean and how they are read from a file.
  * Pure and DOM-free. Every link URL goes through `safeLinkUrl`, on input, on import and again on export.
  */
-import type { DiagramDocument, DiagramNode, DiagramStyle, LegendEntry, NodeLink, NodeBalancer, NodeCache, NodeLimiter, NodeSchedule, NodeLinkKind, NodeQueue, NodeResilience, NodeSource, StreamTone } from '../types';
+import type { DiagramDocument, DiagramNode, DiagramStyle, FlowchartMarker, LegendEntry, NodeLink, NodeBalancer, NodeCache, NodeLimiter, NodeSchedule, NodeLinkKind, NodeQueue, NodeResilience, NodeSource, StreamTone } from '../types';
 import { normalizeBalancer } from './balancers';
 import { normalizeCache, normalizeLimiter, normalizeSchedule } from './components';
+import { FLOWCHART_MARKERS } from './diagramKind';
 import { normalizeQueue } from './queues';
 import { normalizeResilience } from './reachability';
 
@@ -158,6 +159,7 @@ export function normalizeNodeMeta(raw: Record<string, unknown>): {
   const limiter = normalizeLimiter(raw.limiter);
   const schedule = normalizeSchedule(raw.schedule);
   const linkTarget = normalizeLinkTarget(raw.linkTarget);
+  const markers = normalizeFlowchartMarkers(raw.markers);
   return {
     ...(owner ? { owner } : {}),
     ...(links.length ? { links } : {}),
@@ -171,7 +173,23 @@ export function normalizeNodeMeta(raw: Record<string, unknown>): {
     ...(schedule ? { schedule } : {}),
     ...(source ? { source } : {}),
     ...(linkTarget ? { linkTarget } : {}),
+    ...(markers ? { markers } : {}),
   };
+}
+
+const VALID_FLOWCHART_MARKERS = new Set<string>(FLOWCHART_MARKERS.map((m) => m.id));
+
+/** Validates, deduplicates, and canonically orders flowchart step markers; returns undefined when empty. */
+export function normalizeFlowchartMarkers(raw: unknown): FlowchartMarker[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<FlowchartMarker>();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const key = item.trim().toLowerCase();
+    if (VALID_FLOWCHART_MARKERS.has(key)) seen.add(key as FlowchartMarker);
+  }
+  if (seen.size === 0) return undefined;
+  return FLOWCHART_MARKERS.map((m) => m.id).filter((id) => seen.has(id));
 }
 
 const MAX_LINK_ID = 120;

@@ -5,6 +5,16 @@ export type NodeShape = 'card' | 'rounded' | 'pill' | 'circle' | 'diamond' | 'he
 /** Absent means an architecture map. A page or a child level does not inherit it from its parent. */
 export type DiagramKind = 'architecture' | 'flowchart';
 
+/** Step indicator badges shown on flowchart nodes (e.g. human-in-the-loop, slow step). */
+export type FlowchartMarker =
+  | 'human'
+  | 'slow'
+  | 'ai'
+  | 'approval'
+  | 'warning'
+  | 'external'
+  | 'notify';
+
 export type StreamTone = 'blue' | 'emerald' | 'rose' | 'violet' | 'amber' | 'cyan' | 'fuchsia';
 
 export type PortSide = 'auto' | 'top' | 'right' | 'bottom' | 'left';
@@ -285,6 +295,8 @@ export interface DiagramNode {
    * Absent means the card does not jump anywhere.
    */
   linkTarget?: { pageId?: string; nodeId?: string };
+  /** Step indicator badges on flowchart pages. Absent when none are set. */
+  markers?: FlowchartMarker[];
 }
 
 /** One level's content: a sub-document without the document-level fields (F-03). */

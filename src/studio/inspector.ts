@@ -104,7 +104,7 @@ import { normalizeBrandAccent } from '../core/brand';
 import { normalizeBudgetMs } from '../core/insights';
 import { setShape } from '../core/appearance';
 import { branchPorts } from '../core/flowBranch';
-import { FLOWCHART_SHAPE_LABELS, FLOWCHART_SHAPES } from '../core/diagramKind';
+import { FLOWCHART_MARKERS, FLOWCHART_SHAPE_LABELS, FLOWCHART_SHAPES, toggleFlowchartMarker } from '../core/diagramKind';
 import { contentOfPage, pageList } from '../core/pages';
 import { NODE_SHAPE_LABELS, NODE_SHAPES, nodeShapeFrame, sanitizeIconImage } from '../core/nodeStyle';
 import { TONE_CSS, TONE_META } from '../shared/tones';
@@ -137,7 +137,7 @@ import {
 } from '../core/components';
 import { DEFAULT_PARTITIONS, MAX_PARTITIONS, MAX_QUEUE_DEPTH, MAX_QUEUE_RETENTION, QUEUE_ORDERINGS, normalizeQueue } from '../core/queues';
 
-import { ICON_LIST, createNodeIconSvg, createUiIconSvg } from '../ui/icons';
+import { ICON_LIST, createFlowchartMarkerSvg, createNodeIconSvg, createUiIconSvg } from '../ui/icons';
 import { notify } from './toast';
 import { CALLOUT_ICONS } from '../core/callouts';
 
@@ -1200,6 +1200,7 @@ function paintFlowchartNode(form: HTMLElement, node: DiagramNode): void {
       node.accent = tone;
       renderAll(false);
     }),
+    makeFlowchartMarkersField(node),
     makeField(
       'prop-node-subtitle',
       'Note',
@@ -1219,6 +1220,42 @@ function paintFlowchartNode(form: HTMLElement, node: DiagramNode): void {
     }),
     body,
   );
+}
+
+let flowMarkerStyles: Promise<unknown> | undefined;
+
+/** Toggleable step marker icons shown at the top-right corner of a flowchart node. */
+function makeFlowchartMarkersField(node: DiagramNode): HTMLElement {
+  flowMarkerStyles ??= import('../styles/studio/flowMarkers.css');
+  const wrap = document.createElement('div');
+  wrap.className = 'prop-field prop-field--block';
+  const label = document.createElement('span');
+  label.className = 'field-label';
+  label.textContent = 'Markers';
+  const row = document.createElement('div');
+  row.className = 'flow-marker-chips';
+  for (const m of FLOWCHART_MARKERS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'flow-marker-chip';
+    btn.dataset.marker = m.id;
+    btn.style.setProperty('--t', TONE_CSS[m.tone][0]);
+    btn.setAttribute('aria-pressed', String(Boolean(node.markers?.includes(m.id))));
+    btn.dataset.tip = m.description;
+    const text = document.createElement('span');
+    text.textContent = m.label;
+    btn.append(createFlowchartMarkerSvg(m.id, 14), text);
+    btn.addEventListener('click', () => {
+      pushHistory();
+      const next = toggleFlowchartMarker(node.markers, m.id);
+      if (next) node.markers = next;
+      else delete node.markers;
+      renderAll(true);
+    });
+    row.appendChild(btn);
+  }
+  wrap.append(label, row);
+  return wrap;
 }
 
 /** Page and step a Subflow card opens. Stored only when the author picks somewhere. */

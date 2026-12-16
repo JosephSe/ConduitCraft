@@ -12,7 +12,8 @@ import {
   WIRE_BADGE_PAD_Y,
   WIRE_BADGE_SINGLE_HEIGHT,
 } from '../core/wire';
-import { createHumanOutlineSvg, createNodeIconSvg } from '../ui/icons';
+import { createFlowchartMarkerSvg, createHumanOutlineSvg, createNodeIconSvg } from '../ui/icons';
+import { FLOWCHART_MARKER_BY_ID } from '../core/diagramKind';
 import {
   cylinderPlate,
   pipePlate,
@@ -525,6 +526,7 @@ function createNotesCard(card: DiagramNotesCard): HTMLElement {
 
 /** The callout styles load with the first callout (outside the entry stylesheet). */
 let calloutStyles: Promise<unknown> | undefined;
+let flowMarkerStyles: Promise<unknown> | undefined;
 
 /** A callout's tail points at its component from the nearest side of the bubble. */
 function paintCalloutTail(aside: HTMLElement, card: DiagramNotesCard): void {
@@ -1897,6 +1899,7 @@ function paintNode(wrapper: HTMLElement, node: DiagramNode): void {
   // The text, badges and icon below are only ever written here, so skip them when nothing changed;
   // replacing text nodes dirties layout for every node on every render.
   const contentSig = JSON.stringify([
+    app.doc.diagramKind,
     node.kind,
     node.locked,
     node.status,
@@ -1915,6 +1918,7 @@ function paintNode(wrapper: HTMLElement, node: DiagramNode): void {
     node.schedule,
     node.linkTarget?.pageId,
     node.linkTarget?.nodeId,
+    node.markers,
   ]);
   const painted = paintedNodeContent.get(wrapper);
   if (painted && painted.sig === contentSig && painted.image === node.iconImage) return;
@@ -1997,6 +2001,32 @@ function paintNode(wrapper: HTMLElement, node: DiagramNode): void {
     commentBadge.setAttribute('aria-label', `Review comment: ${node.comment}`);
   } else {
     commentBadge?.remove();
+  }
+
+  // Flowchart step markers (e.g., Human in the loop, Slow / timer)
+  let flowMarkers = wrapper.querySelector<HTMLElement>('.node-flow-markers');
+  if (app.doc.diagramKind === 'flowchart' && node.markers?.length) {
+    flowMarkerStyles ??= import('../styles/studio/flowMarkers.css');
+    if (!flowMarkers) {
+      flowMarkers = document.createElement('span');
+      flowMarkers.className = 'node-flow-markers';
+      wrapper.appendChild(flowMarkers);
+    }
+    const items = node.markers.map((marker) => {
+      const meta = FLOWCHART_MARKER_BY_ID[marker];
+      const badge = document.createElement('span');
+      badge.className = 'node-flow-marker';
+      badge.dataset.marker = marker;
+      badge.dataset.tone = meta.tone;
+      badge.setAttribute('role', 'img');
+      badge.setAttribute('aria-label', `${meta.label}: ${meta.description}`);
+      badge.setAttribute('data-tip', `${meta.label} — ${meta.description}`);
+      badge.appendChild(createFlowchartMarkerSvg(marker, 12));
+      return badge;
+    });
+    flowMarkers.replaceChildren(...items);
+  } else {
+    flowMarkers?.remove();
   }
 
   const title = wrapper.querySelector('.node-title');

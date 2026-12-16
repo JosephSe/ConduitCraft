@@ -354,3 +354,9 @@ html[data-diagram-kind="flowchart"] .arch-node .node-title { font-family: var(--
 html[data-diagram-kind="flowchart"] .arch-node .node-sub { font-size: 12px; font-weight: 400; line-height: 1.25; }
 html[data-diagram-kind="flowchart"] .arch-node[data-shape="card"]::after { content: ""; position: absolute; inset: 4px; border: 1px solid var(--cc-hair-2); border-radius: inherit; pointer-events: none; }
 html[data-diagram-kind="flowchart"] .arch-node[data-flow-mark]::before { content: "?"; position: absolute; top: 0.2rem; left: 50%; transform: translateX(-50%); font: 600 11px/1 var(--cc-font-map); color: var(--cc-ink-3); pointer-events: none; }
+html[data-diagram-kind="flowchart"] .node-flow-markers { position: absolute; top: -11px; right: 8px; z-index: 6; display: inline-flex; align-items: center; gap: 3px; pointer-events: auto; }
+html[data-diagram-kind="flowchart"] .arch-node[data-shape="pill"] .node-flow-markers { right: 14px; }
+html[data-diagram-kind="flowchart"] .arch-node[data-shape="hexagon"] .node-flow-markers { right: 18px; }
+html[data-diagram-kind="flowchart"] .arch-node[data-shape="trapezoid"] .node-flow-markers { right: 12px; }
+html[data-diagram-kind="flowchart"] .arch-node[data-shape="diamond"] .node-flow-markers { top: 4px; right: 14px; }
+html[data-diagram-kind="flowchart"] .node-flow-marker { inline-size: 22px; block-size: 22px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: var(--cc-sheet); border: 1.5px solid color-mix(in oklab, var(--t, var(--cc-ink-2)) 55%, var(--cc-hair-2)); color: var(--t, var(--cc-ink-2)); box-shadow: var(--cc-shadow-1); }

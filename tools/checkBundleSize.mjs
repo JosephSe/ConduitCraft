@@ -20,7 +20,8 @@ const budgets = [
   // Raised from 416 kB for the flowchart check command and the subflow badge (about 1.1 kB).
   // Raised from 418 kB for canvas marquee selection, live hit preview, and multi-item hit testing (about 2.5 kB).
   // Raised from 422 kB for flowchart typography/shape-safe fitting and multi-line wire label capsule sizing/wrapping (about 4.9 kB).
-  { pattern: /^index-.*\.js$/, maxBytes: 429 * 1024, label: 'entry JS' },
+  // Raised from 429 kB for flowchart step markers (schema v17) and camera Safari pinch / wheel pan support (about 1.2 kB on top of PR #202).
+  { pattern: /^index-.*\.js$/, maxBytes: 432 * 1024, label: 'entry JS' },
   // Raised from 130 kB for the floating properties card (inspector card, Steps 1–3), after reclaiming 0.9 kB of dead CSS (D3).
   // Raised from 133 kB for panel hiding and the canvas edge (about 1 kB).
   // Raised from 135 kB to 138 kB for REDESIGN_PLAN_V4.md (GR1 checkpoint during MP; returns to 133 kB at RL1).
