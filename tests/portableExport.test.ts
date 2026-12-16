@@ -1139,3 +1139,63 @@ describe('standalone export presentation text', () => {
     assert.ok(!html.includes("' + n.tone + '"), 'fallback must not read the nonexistent n.tone');
   });
 });
+
+describe('renderStagePictureSvg 100% view camera normalization', () => {
+  it('forces 100% view CSS vars and data-lod="high" on whole-diagram exports while preserving currentView', () => {
+    const prevDoc = (globalThis as any).document;
+    const stageEl = new MockDOMNode('div');
+    stageEl.id = 'stage-world';
+    stageEl.setAttribute('data-lod', 'low');
+    stageEl.style.setProperty('--cam-scale', '0.45');
+    stageEl.style.setProperty('--k', '1.6');
+    stageEl.style.setProperty('--inv-zoom', '2.22');
+
+    const wiresEl = new MockDOMNode('svg');
+    wiresEl.id = 'wires-svg';
+    wiresEl.className = 'wires-layer';
+    const labelsEl = new MockDOMNode('svg');
+    labelsEl.id = 'wire-labels-svg';
+    labelsEl.className = 'wires-layer wire-labels-layer';
+    const handlesEl = new MockDOMNode('svg');
+    handlesEl.id = 'wire-handles-svg';
+    handlesEl.className = 'wires-layer wire-handles-layer';
+    stageEl.append(wiresEl, labelsEl, handlesEl);
+
+    const viewportEl = new MockDOMNode('div') as any;
+    viewportEl.id = 'viewport';
+    viewportEl.clientWidth = 800;
+    viewportEl.clientHeight = 600;
+    const workspaceEl = new MockDOMNode('div');
+    workspaceEl.id = 'workspace';
+
+    (globalThis as any).document = {
+      getElementById: (id: string) => {
+        if (id === 'stage-world') return stageEl;
+        if (id === 'viewport') return viewportEl;
+        if (id === 'workspace') return workspaceEl;
+        return null;
+      },
+      createElement: (tag: string) => new MockDOMNode(tag),
+      documentElement: new MockDOMNode('html'),
+      body: new MockDOMNode('body'),
+      styleSheets: [],
+    };
+
+    try {
+      const pngSvg = renderStagePictureSvg(1200, 800);
+      assert.match(pngSvg, /<div id="workspace" class="workspace"/);
+      assert.match(pngSvg, /<div id="stage-world"[^>]*data-lod="high"/);
+      assert.match(pngSvg, /--cam-scale:\s*1\b/);
+      assert.match(pngSvg, /--k:\s*1\b/);
+      assert.match(pngSvg, /--inv-zoom:\s*1\b/);
+      assert.match(pngSvg, /id="wire-labels-svg"[^>]*width="/);
+      assert.doesNotMatch(pngSvg, /id="wire-handles-svg"/);
+
+      const viewSvg = renderStagePictureSvg(800, 600, { currentView: true });
+      assert.match(viewSvg, /<div id="stage-world"[^>]*data-lod="low"/);
+      assert.match(viewSvg, /--cam-scale:\s*0\.45\b/);
+    } finally {
+      (globalThis as any).document = prevDoc;
+    }
+  });
+});

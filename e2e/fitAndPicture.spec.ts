@@ -68,3 +68,73 @@ test('Fit shows the whole diagram, centred, clear of the bottom toolbar', async 
   const gapRight = layout.view.right - layout.right;
   expect(Math.abs(gapLeft - gapRight)).toBeLessThan(40);
 });
+
+test('PNG export always renders at 100% view even when the canvas is zoomed out', async ({ page }) => {
+  await captureExports(page);
+  await open(page);
+  await page.locator('input[name="workspace-mode"][value="design"]').evaluate((el: HTMLElement) => el.click());
+  await clearSelection(page);
+
+  for (let i = 0; i < 6; i += 1) {
+    if ((await page.locator('#stage-world').getAttribute('data-lod')) === 'low') break;
+    await page.locator('#btn-zoom-out').click();
+  }
+  await expect(page.locator('#stage-world')).toHaveAttribute('data-lod', 'low');
+
+  const export1xPngBase64 = async (index: number) => {
+    await openExportDialog(page);
+    await page.locator('#export-png-scale').selectOption('1');
+    await page.locator('#btn-export-png').click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __exports: unknown[] }).__exports.length), { timeout: 30_000 }).toBeGreaterThanOrEqual(index);
+    return page.evaluate(async (idx) => {
+      const w = window as unknown as { __exports: { url: string }[]; __blobs: Map<string, Blob> };
+      const { url } = w.__exports[idx - 1];
+      const bytes = new Uint8Array(await w.__blobs.get(url)!.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(bin);
+    }, index);
+  };
+
+  const zoomedOutPng = await export1xPngBase64(1);
+  if (await page.locator('#export-dialog').isVisible()) await page.keyboard.press('Escape');
+
+  await page.locator('#zoom-readout').dblclick();
+  await expect(page.locator('#stage-world')).toHaveAttribute('data-lod', 'high');
+  const fullZoomPng = await export1xPngBase64(2);
+
+  const cmp = await page.evaluate(
+    async ([a, b]) => {
+      const decode = async (base64: string) => {
+        const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+        const canvas = document.createElement('canvas');
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(bitmap, 0, 0);
+        return { width: bitmap.width, height: bitmap.height, data: ctx.getImageData(0, 0, bitmap.width, bitmap.height).data };
+      };
+      const pa = await decode(a);
+      const pb = await decode(b);
+      let same = 0;
+      const total = pa.data.length / 4;
+      if (pa.width === pb.width && pa.height === pb.height) {
+        for (let i = 0; i < pa.data.length; i += 4) {
+          if (
+            Math.abs(pa.data[i] - pb.data[i]) <= 6 &&
+            Math.abs(pa.data[i + 1] - pb.data[i + 1]) <= 6 &&
+            Math.abs(pa.data[i + 2] - pb.data[i + 2]) <= 6
+          ) {
+            same += 1;
+          }
+        }
+      }
+      return { wa: pa.width, ha: pa.height, wb: pb.width, hb: pb.height, ratio: same / total };
+    },
+    [zoomedOutPng, fullZoomPng],
+  );
+
+  expect({ w: cmp.wa, h: cmp.ha }).toEqual({ w: cmp.wb, h: cmp.hb });
+  expect(cmp.ratio).toBeGreaterThan(0.98);
+});
