@@ -155,6 +155,24 @@ flowchart TD
     io.title = 'Read file';
     doc.nodes = [io];
     assert.match(serializeMermaidBlock(doc), /read\[\/"Read file[^\]]*\\\]/);
+
+    const para = node('io', 'parallelogram');
+    para.title = 'Input';
+    const offpage = node('jump', 'offpage');
+    offpage.title = 'Page 2';
+    const docNode = node('rep', 'document');
+    docNode.title = 'Report';
+    const delayNode = node('wait', 'delay');
+    delayNode.title = 'Delay';
+    const manualNode = node('entry', 'manual-input');
+    manualNode.title = 'Entry';
+    doc.nodes = [para, offpage, docNode, delayNode, manualNode];
+    const mmd = serializeMermaidBlock(doc);
+    assert.match(mmd, /io\[\/"Input[^\]]*\/\]/);
+    assert.match(mmd, /jump@\{ shape: offpage, label: "Page 2[^"]*" \}/);
+    assert.match(mmd, /rep@\{ shape: doc, label: "Report[^"]*" \}/);
+    assert.match(mmd, /wait@\{ shape: delay, label: "Delay[^"]*" \}/);
+    assert.match(mmd, /entry@\{ shape: sl-rect, label: "Entry[^"]*" \}/);
   });
 
   it('maps a detected plate without inventing a new kind', () => {
@@ -168,6 +186,11 @@ flowchart TD
 
   it('keeps compact default sizes for short titles and widens long flowchart labels while preserving explicit dimensions', () => {
     assert.deepEqual(flowchartNodeSize('pill', 'Start'), { width: 156, height: 52 });
+    assert.deepEqual(flowchartNodeSize('circle', 'A'), { width: 68, height: 68 });
+    const bigConnector = flowchartNodeSize('circle', 'Continue to next page');
+    assert.equal(bigConnector.width, bigConnector.height);
+    assert.ok(bigConnector.width > 68);
+    assert.deepEqual(flowchartNodeSize('offpage', 'A'), { width: 84, height: 68 });
     assert.deepEqual(flowchartNodeSize('rounded', 'Passport Printed'), { width: 196, height: 72 });
     assert.deepEqual(flowchartNodeSize('diamond', 'Passport about to be printed?'), { width: 196, height: 104 });
     assert.deepEqual(flowchartNodeSize('diamond', 'All final checks done?'), { width: 196, height: 104 });

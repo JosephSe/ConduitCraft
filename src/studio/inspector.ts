@@ -1210,7 +1210,8 @@ function paintFlowchartNode(form: HTMLElement, node: DiagramNode): void {
       }),
     ),
   );
-  if ((node.shape ?? 'rounded') === 'card') body.appendChild(subflowTargetField(node));
+  const currentShape = node.shape ?? 'rounded';
+  if (currentShape === 'card' || currentShape === 'offpage') body.appendChild(subflowTargetField(node));
   form.append(
     makeCardHeader({
       art: renderCutoutMarkup({ kind: node.kind, shape: node.shape, width: node.width, height: node.height }),
@@ -1483,8 +1484,9 @@ export function renderPropertyEditor(): void {
     const shapeSelect = document.createElement('select');
     shapeSelect.className = 'field';
     for (const shape of NODE_SHAPES) {
-      // A load balancer's default outline already is the trapezoid, so it lists one entry for it.
+      // A load balancer's default outline already is the trapezoid, and a store's default outline is the cylinder.
       if (shape === 'trapezoid' && node.kind === 'balancer') continue;
+      if (shape === 'cylinder' && node.kind === 'store') continue;
       // The bucket outline is a store's (K8).
       if (shape === 'bucket' && node.kind !== 'store') continue;
       const opt = document.createElement('option');
@@ -1497,7 +1499,10 @@ export function renderPropertyEditor(): void {
             : shape === 'card' && node.kind === 'balancer'
               ? 'Trapezoid'
               : NODE_SHAPE_LABELS[shape];
-      const current = node.kind === 'balancer' && node.shape === 'trapezoid' ? 'card' : node.shape || 'card';
+      const current =
+        (node.kind === 'balancer' && node.shape === 'trapezoid') || (node.kind === 'store' && node.shape === 'cylinder')
+          ? 'card'
+          : node.shape || 'card';
       opt.selected = current === shape;
       shapeSelect.appendChild(opt);
     }

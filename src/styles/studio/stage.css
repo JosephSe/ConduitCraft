@@ -853,7 +853,7 @@
     border: 1.5px solid var(--cc-hair-2);
     outline: 2.5px solid transparent;
     outline-offset: 1px;
-    box-shadow: var(--cc-shadow-card);
+    box-shadow: var(--cc-node-shadow);
     text-align: left;
     cursor: pointer;
     transition:
@@ -1163,7 +1163,7 @@
     padding: 0.55rem 0.85rem;
   }
 
-  .arch-node[data-kind="client"]:not([data-shape="circle"]):not([data-shape="diamond"]):not([data-shape="hexagon"]) .node-select-hit {
+  .arch-node[data-kind="client"]:is(:not([data-shape]), [data-shape="card"], [data-shape="rounded"], [data-shape="pill"]) .node-select-hit {
     overflow: hidden;
   }
 
@@ -1179,8 +1179,7 @@
     text-align: center;
   }
 
-  .arch-node[data-kind="actor"] .node-select-hit:hover,
-  .arch-node[data-kind="actor"] .node-select-hit[aria-pressed="true"],
+  .arch-node[data-kind="actor"] .node-select-hit:is(:hover, [aria-pressed="true"]),
   .arch-node[data-kind="actor"][data-sim-active="true"] .node-select-hit {
     box-shadow: none;
   }
@@ -1189,7 +1188,7 @@
     display: grid;
     place-items: center;
     color: var(--node-accent);
-    filter: drop-shadow(0 6px 14px rgba(2, 6, 23, 0.28));
+    filter: var(--cc-node-drop-shadow);
     transition: filter 0.22s ease, color 0.22s ease;
   }
 
@@ -1202,18 +1201,17 @@
     transition: fill 0.22s ease, stroke 0.22s ease;
   }
 
-  .arch-node[data-kind="actor"] .node-select-hit:hover .actor-figure,
-  .arch-node[data-kind="actor"] .node-select-hit[aria-pressed="true"] .actor-figure {
+  .arch-node[data-kind="actor"] .node-select-hit:is(:hover, [aria-pressed="true"]) .actor-figure {
     filter: none;
   }
 
   .arch-node.is-related[data-kind="actor"] .actor-shape,
-  .arch-node[data-kind="actor"] .node-select-hit:hover .actor-shape,
-  .arch-node[data-kind="actor"] .node-select-hit[aria-pressed="true"] .actor-shape {
+  .arch-node[data-kind="actor"] .node-select-hit:is(:hover, [aria-pressed="true"]) .actor-shape {
     fill: var(--node-accent-soft);
   }
 
-  .arch-node.is-related[data-kind="actor"] .actor-caption {
+  .arch-node.is-related[data-kind="actor"] .actor-caption,
+  .arch-node[data-kind="actor"] .node-select-hit[aria-pressed="true"] .actor-caption {
     border-color: var(--node-accent);
     box-shadow: 0 0 0 3px var(--node-accent-soft);
   }
@@ -1237,11 +1235,6 @@
     background: var(--cc-island);
     border: 1px solid var(--cc-hair-2);
     backdrop-filter: blur(10px);
-  }
-
-  .arch-node[data-kind="actor"] .node-select-hit[aria-pressed="true"] .actor-caption {
-    border-color: var(--node-accent);
-    box-shadow: 0 0 0 3px var(--node-accent-soft);
   }
 
   .actor-role {
@@ -1293,11 +1286,8 @@
   .arch-node[data-shape="rounded"] .node-select-hit { border-radius: 1.75rem; }
   .arch-node[data-shape="pill"] .node-select-hit { border-radius: 999px; }
 
-  /* Circle, diamond, and hexagon draw their own stroke. A clip would cut the border and the text. */
-  .arch-node[data-shape="circle"] .node-select-hit,
-  .arch-node[data-shape="diamond"] .node-select-hit,
-  .arch-node[data-shape="hexagon"] .node-select-hit,
-  .arch-node[data-shape="trapezoid"] .node-select-hit {
+  /* Shapes that draw their own SVG plate. A clip would cut the border and the text. */
+  .arch-node[data-shape]:not([data-shape="card"], [data-shape="rounded"], [data-shape="pill"], [data-shape="cylinder"], [data-shape="pipe"]) .node-select-hit {
     overflow: visible;
     background: transparent;
     border-color: transparent;
@@ -1313,7 +1303,15 @@
     pointer-events: none;
     z-index: 0;
     color: var(--cc-hair-2);
-    filter: drop-shadow(0 6px 14px rgba(2, 6, 23, 0.16));
+    filter: var(--cc-node-drop-shadow);
+  }
+
+  [data-shadows="off"] .stage-world {
+    --cc-node-shadow: none;
+    --cc-node-drop-shadow: none;
+  }
+  [data-shadows="off"] .arch-node .node-select-hit:hover {
+    box-shadow: none;
   }
 
   .node-shape-geom {
@@ -1443,31 +1441,26 @@
     flex-shrink: 0;
   }
 
-  /* Data stores draw a drum, message queues draw a pipe. The hit stays clear so the plate is the silhouette. */
-  :is(.arch-node[data-kind="store"][data-shape="cylinder"], .arch-node[data-shape="pipe"]) :is(
-    .node-select-hit,
-    .node-select-hit:hover,
-    .node-select-hit[aria-pressed="true"]
-  ),
-  :is(.arch-node.is-related[data-kind="store"][data-shape="cylinder"], .arch-node.is-related[data-shape="pipe"]) .node-select-hit,
-  :is(.arch-node[data-kind="store"][data-shape="cylinder"], .arch-node[data-shape="pipe"])[data-sim-active="true"] .node-select-hit {
+  /* Data stores and cylinder nodes draw a drum, message queues draw a pipe. The hit stays clear so the plate is the silhouette. */
+  .arch-node:is([data-shape="cylinder"], [data-shape="pipe"]) :is(.node-select-hit, .node-select-hit:hover, .node-select-hit[aria-pressed="true"]),
+  .arch-node:is(.is-related, [data-sim-active="true"]):is([data-shape="cylinder"], [data-shape="pipe"]) .node-select-hit {
     overflow: visible;
     background: transparent;
     border-color: transparent;
     box-shadow: none;
   }
-  .arch-node[data-kind="store"][data-shape="cylinder"] .node-select-hit { text-align: center; }
+  .arch-node[data-shape="cylinder"] .node-select-hit { text-align: center; }
 
-  :is(.arch-node[data-kind="store"][data-shape="cylinder"], .arch-node[data-shape="pipe"]) .node-select-hit[aria-pressed="true"],
-  :is(.arch-node.is-related[data-kind="store"][data-shape="cylinder"], .arch-node.is-related[data-shape="pipe"]) .node-select-hit {
+  .arch-node:is([data-shape="cylinder"], [data-shape="pipe"]) .node-select-hit[aria-pressed="true"],
+  .arch-node.is-related:is([data-shape="cylinder"], [data-shape="pipe"]) .node-select-hit {
     outline-color: transparent;
   }
 
-  .arch-node[data-kind="store"][data-shape="cylinder"] .cylinder-body {
+  .arch-node[data-shape="cylinder"] .cylinder-body {
     fill: color-mix(in srgb, var(--node-accent) 16%, var(--cc-sheet));
   }
 
-  .arch-node[data-kind="store"][data-shape="cylinder"] .cylinder-lid {
+  .arch-node[data-shape="cylinder"] .cylinder-lid {
     fill: color-mix(in srgb, var(--node-accent) 7%, var(--cc-sheet));
   }
 

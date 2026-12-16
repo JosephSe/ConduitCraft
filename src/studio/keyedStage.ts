@@ -1788,7 +1788,7 @@ function paintShapePlate(hit: HTMLElement, node: DiagramNode): void {
     lid.setAttribute('ry', String(cylinder.ry));
     return;
   }
-  const tag = plate!.kind === 'ellipse' ? 'ellipse' : 'polygon';
+  const tag = plate!.kind === 'ellipse' ? 'ellipse' : plate!.kind === 'path' ? 'path' : 'polygon';
   let geom = svg.querySelector<SVGElement>('.node-shape-geom');
   if (!geom || geom.localName !== tag) {
     geom?.remove();
@@ -1802,8 +1802,13 @@ function paintShapePlate(hit: HTMLElement, node: DiagramNode): void {
     geom.setAttribute('rx', String(plate!.rx));
     geom.setAttribute('ry', String(plate!.ry));
     geom.removeAttribute('points');
+    geom.removeAttribute('d');
+  } else if (plate!.kind === 'path') {
+    geom.setAttribute('d', plate!.d);
+    geom.removeAttribute('points');
   } else {
     geom.setAttribute('points', plate!.points);
+    geom.removeAttribute('d');
   }
 }
 

@@ -80,6 +80,10 @@
     --cc-shadow-elevated:
       0 4px 12px rgba(21, 24, 28, 0.2),
       0 24px 48px -12px rgba(21, 24, 28, 0.42);
+    --cc-node-shadow:
+      0 2px 6px rgba(2, 6, 23, 0.08),
+      0 6px 14px -4px rgba(2, 6, 23, 0.14);
+    --cc-node-drop-shadow: drop-shadow(0 4px 10px rgba(2, 6, 23, 0.14));
   }
 
   :root[data-theme="graphite"] {
@@ -111,6 +115,10 @@
     --cc-cyan: #22D3EE;
     --cc-fuchsia: #F0ABFC;
     --cc-field-edge: #7F8184;
+    --cc-node-shadow:
+      0 2px 6px rgba(2, 6, 23, 0.24),
+      0 8px 18px -4px rgba(2, 6, 23, 0.36);
+    --cc-node-drop-shadow: drop-shadow(0 5px 12px rgba(2, 6, 23, 0.34));
   }
 
   @supports (background: linear-gradient(in oklab, white, black)) {
@@ -120,20 +128,13 @@
   }
 
   /* One tone variable per element (5.1). Rules below read --t, never a tone name. */
-  [data-accent="blue"] { --t: var(--cc-blue); --t-soft: var(--cc-blue-soft); }
-  [data-accent="emerald"] { --t: var(--cc-emerald); --t-soft: var(--cc-emerald-soft); }
-  [data-accent="rose"] { --t: var(--cc-rose); --t-soft: var(--cc-rose-soft); }
-  [data-accent="violet"] { --t: var(--cc-violet); --t-soft: var(--cc-violet-soft); }
-  [data-accent="amber"] { --t: var(--cc-amber); --t-soft: var(--cc-amber-soft); }
-  [data-accent="cyan"] { --t: var(--cc-cyan); --t-soft: var(--cc-cyan-soft); }
-  [data-accent="fuchsia"] { --t: var(--cc-fuchsia); --t-soft: var(--cc-fuchsia-soft); }
-  [data-tone="blue"] { --t: var(--cc-blue); --t-soft: var(--cc-blue-soft); }
-  [data-tone="emerald"] { --t: var(--cc-emerald); --t-soft: var(--cc-emerald-soft); }
-  [data-tone="rose"] { --t: var(--cc-rose); --t-soft: var(--cc-rose-soft); }
-  [data-tone="violet"] { --t: var(--cc-violet); --t-soft: var(--cc-violet-soft); }
-  [data-tone="amber"] { --t: var(--cc-amber); --t-soft: var(--cc-amber-soft); }
-  [data-tone="cyan"] { --t: var(--cc-cyan); --t-soft: var(--cc-cyan-soft); }
-  [data-tone="fuchsia"] { --t: var(--cc-fuchsia); --t-soft: var(--cc-fuchsia-soft); }
+  [data-accent="blue"], [data-tone="blue"] { --t: var(--cc-blue); --t-soft: var(--cc-blue-soft); }
+  [data-accent="emerald"], [data-tone="emerald"] { --t: var(--cc-emerald); --t-soft: var(--cc-emerald-soft); }
+  [data-accent="rose"], [data-tone="rose"] { --t: var(--cc-rose); --t-soft: var(--cc-rose-soft); }
+  [data-accent="violet"], [data-tone="violet"] { --t: var(--cc-violet); --t-soft: var(--cc-violet-soft); }
+  [data-accent="amber"], [data-tone="amber"] { --t: var(--cc-amber); --t-soft: var(--cc-amber-soft); }
+  [data-accent="cyan"], [data-tone="cyan"] { --t: var(--cc-cyan); --t-soft: var(--cc-cyan-soft); }
+  [data-accent="fuchsia"], [data-tone="fuchsia"] { --t: var(--cc-fuchsia); --t-soft: var(--cc-fuchsia-soft); }
 }
 
 

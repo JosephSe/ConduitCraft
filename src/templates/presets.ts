@@ -301,10 +301,29 @@ export const FLOWCHART_STENCILS: StencilDefinition[] = [
   flowStencil({ id: 'flow-terminal', paletteTitle: 'Start / End', paletteSub: 'Pill', defaultTitle: 'Start', shape: 'pill', accent: 'emerald' }),
   flowStencil({ id: 'flow-step', paletteTitle: 'Step', paletteSub: 'Rounded', defaultTitle: 'Step', shape: 'rounded', accent: 'blue' }),
   flowStencil({ id: 'flow-decision', paletteTitle: 'Decision', paletteSub: 'Diamond', defaultTitle: 'Decision', shape: 'diamond', accent: 'blue' }),
-  flowStencil({ id: 'flow-io', paletteTitle: 'Input / Output', paletteSub: 'Trapezoid', defaultTitle: 'Input', shape: 'trapezoid', accent: 'blue' }),
-  flowStencil({ id: 'flow-wait', paletteTitle: 'Wait / Event', paletteSub: 'Hexagon', defaultTitle: 'Wait', shape: 'hexagon', accent: 'blue' }),
+  flowStencil({ id: 'flow-io', paletteTitle: 'Input / Output', paletteSub: 'Parallelogram', defaultTitle: 'Input', shape: 'parallelogram', accent: 'blue' }),
+  flowStencil({ id: 'flow-connector', paletteTitle: 'Connector', paletteSub: 'Circle', defaultTitle: 'A', shape: 'circle', accent: 'blue' }),
+  flowStencil({ id: 'flow-offpage', paletteTitle: 'Off-page connector', paletteSub: 'Pentagon', defaultTitle: 'A', shape: 'offpage', accent: 'blue' }),
   flowStencil({ id: 'flow-subflow', paletteTitle: 'Subflow', paletteSub: 'Card', defaultTitle: 'Subflow', shape: 'card', accent: 'blue' }),
+  flowStencil({ id: 'flow-document', paletteTitle: 'Document', paletteSub: 'Document', defaultTitle: 'Document', shape: 'document', accent: 'blue' }),
+  flowStencil({ id: 'flow-database', paletteTitle: 'Database', paletteSub: 'Cylinder', defaultTitle: 'Database', shape: 'cylinder', accent: 'blue' }),
+  flowStencil({ id: 'flow-wait', paletteTitle: 'Wait / Event', paletteSub: 'Hexagon', defaultTitle: 'Wait', shape: 'hexagon', accent: 'blue' }),
+  flowStencil({ id: 'flow-delay', paletteTitle: 'Delay', paletteSub: 'Delay', defaultTitle: 'Delay', shape: 'delay', accent: 'blue' }),
+  flowStencil({ id: 'flow-manual-input', paletteTitle: 'Manual input', paletteSub: 'Manual input', defaultTitle: 'Manual input', shape: 'manual-input', accent: 'blue' }),
+  flowStencil({ id: 'flow-manual-op', paletteTitle: 'Manual operation', paletteSub: 'Trapezoid', defaultTitle: 'Manual op', shape: 'trapezoid', accent: 'blue' }),
+  flowStencil({ id: 'flow-display', paletteTitle: 'Display / Flag', paletteSub: 'Banner', defaultTitle: 'Display', shape: 'asymmetric', accent: 'blue' }),
 ];
+
+/** Primary flowchart stencils surfaced directly on the dock; the rest live in the Composer tray. */
+export const FLOWCHART_DOCK_IDS = [
+  'flow-terminal',
+  'flow-step',
+  'flow-decision',
+  'flow-io',
+  'flow-connector',
+  'flow-offpage',
+  'flow-subflow',
+] as const;
 
 export function findFlowchartStencil(id: string): StencilDefinition | undefined {
   return FLOWCHART_STENCILS.find((s) => s.id === id);

@@ -1,7 +1,23 @@
 /** Node outline and custom-icon values shared by the editor, parser, and export. */
 import type { DiagramKind, NodeShape } from '../types';
 
-export const NODE_SHAPES = ['card', 'rounded', 'pill', 'circle', 'diamond', 'hexagon', 'asymmetric', 'trapezoid', 'bucket'] as const;
+export const NODE_SHAPES = [
+  'card',
+  'rounded',
+  'pill',
+  'circle',
+  'diamond',
+  'hexagon',
+  'asymmetric',
+  'trapezoid',
+  'bucket',
+  'parallelogram',
+  'offpage',
+  'document',
+  'cylinder',
+  'delay',
+  'manual-input',
+] as const;
 
 export const NODE_SHAPE_LABELS: Record<NodeShape, string> = {
   card: 'Card',
@@ -13,6 +29,12 @@ export const NODE_SHAPE_LABELS: Record<NodeShape, string> = {
   asymmetric: 'Asymmetric (Banner)',
   trapezoid: 'Trapezoid',
   bucket: 'Bucket',
+  parallelogram: 'Parallelogram',
+  offpage: 'Off-page connector',
+  document: 'Document',
+  cylinder: 'Cylinder',
+  delay: 'Delay',
+  'manual-input': 'Manual input',
 };
 
 /** Largest custom icon kept on a node, in data-URL characters. */
@@ -43,11 +65,29 @@ export interface ShapePlatePolygon {
   points: string;
 }
 
-export type ShapePlate = ShapePlateEllipse | ShapePlatePolygon;
+export interface ShapePlatePath {
+  kind: 'path';
+  d: string;
+}
+
+export type ShapePlate = ShapePlateEllipse | ShapePlatePolygon | ShapePlatePath;
 
 function roundTenth(value: number): number {
   return Math.round(value * 10) / 10;
 }
+
+const PLATE_SHAPES = new Set<NodeShape>([
+  'circle',
+  'diamond',
+  'hexagon',
+  'asymmetric',
+  'trapezoid',
+  'parallelogram',
+  'offpage',
+  'manual-input',
+  'document',
+  'delay',
+]);
 
 /** Closed outline for shapes whose CSS border would be a clipped rectangle. */
 export function nodeShapePlate(
@@ -56,13 +96,7 @@ export function nodeShapePlate(
   height: number,
   direction: 'LR' | 'TD' = 'LR',
 ): ShapePlate | null {
-  if (
-    shape !== 'circle' &&
-    shape !== 'diamond' &&
-    shape !== 'hexagon' &&
-    shape !== 'asymmetric' &&
-    shape !== 'trapezoid'
-  ) {
+  if (!shape || !PLATE_SHAPES.has(shape)) {
     return null;
   }
   const w = Math.max(1, width);
@@ -76,6 +110,38 @@ export function nodeShapePlate(
       rx: roundTenth(Math.max(1, w / 2 - inset)),
       ry: roundTenth(Math.max(1, h / 2 - inset)),
     };
+  }
+  if (shape === 'document') {
+    const wave = Math.min(12, Math.max(4, h * 0.14));
+    const right = w - inset;
+    const bottom = h - inset;
+    const yEdge = bottom - wave * 0.55;
+    const midX = w / 2;
+    const n = roundTenth;
+    const d = [
+      `M ${n(inset)},${n(inset)}`,
+      `L ${n(right)},${n(inset)}`,
+      `L ${n(right)},${n(yEdge)}`,
+      `C ${n(w * 0.78)},${n(yEdge - wave * 0.9)} ${n(w * 0.62)},${n(yEdge - wave * 0.9)} ${n(midX)},${n(yEdge)}`,
+      `C ${n(w * 0.38)},${n(bottom + wave * 0.15)} ${n(w * 0.22)},${n(bottom + wave * 0.15)} ${n(inset)},${n(yEdge)}`,
+      'Z',
+    ].join(' ');
+    return { kind: 'path', d };
+  }
+  if (shape === 'delay') {
+    const ry = Math.max(1, (h - inset * 2) / 2);
+    const rx = Math.max(1, Math.min(ry, (w - inset * 2) * 0.45));
+    const arcX = w - inset - rx;
+    const bottom = h - inset;
+    const n = roundTenth;
+    const d = [
+      `M ${n(inset)},${n(inset)}`,
+      `L ${n(arcX)},${n(inset)}`,
+      `A ${n(rx)} ${n(ry)} 0 0 1 ${n(arcX)},${n(bottom)}`,
+      `L ${n(inset)},${n(bottom)}`,
+      'Z',
+    ].join(' ');
+    return { kind: 'path', d };
   }
   let points: Array<[number, number]>;
   if (shape === 'diamond') {
@@ -101,6 +167,31 @@ export function nodeShapePlate(
             [w - inset, h - inset],
             [inset, h * 0.83],
           ];
+  } else if (shape === 'parallelogram') {
+    const skew = Math.min(26, Math.round(w * 0.14));
+    points = [
+      [inset + skew, inset],
+      [w - inset, inset],
+      [w - inset - skew, h - inset],
+      [inset, h - inset],
+    ];
+  } else if (shape === 'offpage') {
+    const shoulder = h * 0.68;
+    points = [
+      [inset, inset],
+      [w - inset, inset],
+      [w - inset, shoulder],
+      [w / 2, h - inset],
+      [inset, shoulder],
+    ];
+  } else if (shape === 'manual-input') {
+    const drop = Math.min(20, Math.round(h * 0.24));
+    points = [
+      [inset, inset + drop],
+      [w - inset, inset],
+      [w - inset, h - inset],
+      [inset, h - inset],
+    ];
   } else if (shape === 'asymmetric') {
     const notch = Math.min(22, Math.round(w * 0.14));
     points = [
@@ -143,7 +234,7 @@ export function nodeShapeFrame(
  * `shape` stays absent, and an explicit non-card outline still wins.
  */
 export function storeDrawsCylinder(kind: string, shape: NodeShape | undefined): boolean {
-  return kind === 'store' && (shape == null || shape === 'card' || shape === 'bucket');
+  return shape === 'cylinder' || (kind === 'store' && (shape == null || shape === 'card' || shape === 'bucket'));
 }
 
 /** A store with the 'bucket' outline (K8): a drum that is wider at the top. Only stores draw it. */
@@ -293,9 +384,32 @@ export function flowchartShapePadding(shape: NodeShape | undefined, width: numbe
     return { top: py, right: px, bottom: py, left: px };
   }
   if (shape === 'circle') {
-    const py = Math.round(h * 0.18);
-    const px = Math.round(w * 0.18);
+    const py = Math.max(8, Math.round(h * 0.16));
+    const px = Math.max(8, Math.round(w * 0.16));
     return { top: py, right: px, bottom: py, left: px };
+  }
+  if (shape === 'offpage') {
+    const px = Math.max(10, Math.round(w * 0.12));
+    return { top: Math.max(8, Math.round(h * 0.12)), right: px, bottom: Math.max(18, Math.round(h * 0.32)), left: px };
+  }
+  if (shape === 'parallelogram') {
+    const py = Math.max(8, Math.round(h * 0.12));
+    const px = Math.min(28, Math.round(w * 0.16));
+    return { top: py, right: px, bottom: py, left: px };
+  }
+  if (shape === 'document') {
+    return { top: Math.max(8, Math.round(h * 0.12)), right: 16, bottom: Math.max(16, Math.round(h * 0.24)), left: 16 };
+  }
+  if (shape === 'delay') {
+    const py = Math.max(8, Math.round(h * 0.12));
+    return { top: py, right: Math.max(18, Math.round(Math.min(h * 0.36, w * 0.22))), bottom: py, left: 14 };
+  }
+  if (shape === 'manual-input') {
+    return { top: Math.max(14, Math.round(h * 0.26)), right: 16, bottom: Math.max(8, Math.round(h * 0.12)), left: 16 };
+  }
+  if (shape === 'cylinder') {
+    const { cy, ry } = cylinderPlate(w, h);
+    return { top: Math.round(cy + ry + 4), right: 14, bottom: Math.round(ry + 6), left: 14 };
   }
   if (shape === 'hexagon') {
     return { top: Math.max(8, Math.round(h * 0.12)), right: Math.round(w * 0.22), bottom: Math.max(8, Math.round(h * 0.12)), left: Math.round(w * 0.22) };
@@ -322,7 +436,12 @@ export function nodeShapeContentPadding(
   height: number,
   diagramKind?: DiagramKind,
 ): string {
-  if (diagramKind === 'flowchart' && kind !== 'actor' && !storeDrawsCylinder(kind, shape) && !queueDrawsPipe(kind, shape)) {
+  if (
+    diagramKind === 'flowchart' &&
+    kind !== 'actor' &&
+    (shape === 'cylinder' || !storeDrawsCylinder(kind, shape)) &&
+    !queueDrawsPipe(kind, shape)
+  ) {
     const pad = flowchartShapePadding(drawnShape(kind, shape) ?? shape, width, height);
     if (pad.top === pad.bottom && pad.left === pad.right) return `${pad.top}px ${pad.right}px`;
     return `${pad.top}px ${pad.right}px ${pad.bottom}px ${pad.left}px`;
@@ -344,6 +463,11 @@ export function nodeShapeContentPadding(
   if (shape === 'circle') return `${Math.round(h * 0.16)}px ${Math.round(w * 0.16)}px`;
   if (shape === 'hexagon') return `${Math.round(h * 0.1)}px ${Math.round(w * 0.2)}px`;
   if (shape === 'trapezoid') return `${Math.round(h * 0.1)}px ${Math.round(w * 0.12)}px`;
+  if (shape === 'parallelogram') return `${Math.round(h * 0.1)}px ${Math.round(w * 0.16)}px`;
+  if (shape === 'offpage') return `${Math.round(h * 0.1)}px ${Math.round(w * 0.12)}px ${Math.round(h * 0.28)}px`;
+  if (shape === 'document') return `${Math.round(h * 0.1)}px 1.1rem ${Math.round(h * 0.2)}px`;
+  if (shape === 'delay') return `${Math.round(h * 0.1)}px ${Math.round(w * 0.2)}px ${Math.round(h * 0.1)}px 1.1rem`;
+  if (shape === 'manual-input') return `${Math.round(h * 0.22)}px 1.1rem ${Math.round(h * 0.1)}px`;
   if (shape === 'asymmetric') return `${Math.round(h * 0.12)}px ${Math.round(w * 0.16)}px ${Math.round(h * 0.12)}px ${Math.round(w * 0.08)}px`;
   return `${Math.round(h * 0.1)}px ${Math.round(Math.min(w, h) * 0.2)}px`;
 }
@@ -361,7 +485,9 @@ export function renderNodeShapePlate(
   const geom =
     plate.kind === 'ellipse'
       ? `<ellipse class="node-shape-geom" cx="${plate.cx}" cy="${plate.cy}" rx="${plate.rx}" ry="${plate.ry}"/>`
-      : `<polygon class="node-shape-geom" points="${plate.points}"/>`;
+      : plate.kind === 'path'
+        ? `<path class="node-shape-geom" d="${plate.d}"/>`
+        : `<polygon class="node-shape-geom" points="${plate.points}"/>`;
   return `<svg class="node-shape-plate" viewBox="0 0 ${w} ${h}" width="100%" height="100%" overflow="visible" aria-hidden="true" focusable="false">${geom}</svg>`;
 }
 

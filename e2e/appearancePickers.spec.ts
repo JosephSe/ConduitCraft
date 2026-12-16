@@ -67,7 +67,23 @@ test('Flowchart components show flowchart primitives in Shape, hide Kind, and us
 
   await toolbar.locator('[data-picker="shape"]').click();
   const items = page.locator('.appearance-popover [role="menuitemradio"]');
-  await expect(items).toHaveText(['Start / End', 'Step', 'Decision', 'Input / Output', 'Wait / Event', 'Subflow']);
+  const expectedFlowLabels = [
+    'Start / End',
+    'Step',
+    'Decision',
+    'Input / Output',
+    'Connector',
+    'Off-page connector',
+    'Subflow',
+    'Document',
+    'Database',
+    'Wait / Event',
+    'Delay',
+    'Manual input',
+    'Manual operation',
+    'Display / Flag',
+  ];
+  await expect(items).toHaveText(expectedFlowLabels);
   await expect(page.getByRole('menuitemradio', { name: 'Step' })).toHaveAttribute('aria-checked', 'true');
 
   await page.getByRole('menuitemradio', { name: 'Decision' }).click();
@@ -82,5 +98,5 @@ test('Flowchart components show flowchart primitives in Shape, hide Kind, and us
   await expect(bulk.getByLabel('Shape')).toBeVisible();
   await expect(bulk.getByLabel('Kind')).toHaveCount(0);
   const options = await bulk.getByLabel('Shape').locator('option').allTextContents();
-  expect(options).toEqual(['Change…', 'Start / End', 'Step', 'Decision', 'Input / Output', 'Wait / Event', 'Subflow']);
+  expect(options).toEqual(['Change…', ...expectedFlowLabels]);
 });

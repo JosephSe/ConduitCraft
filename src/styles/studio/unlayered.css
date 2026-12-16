@@ -1720,7 +1720,7 @@ body[data-presenting="true"] .page-strip { display: none; }
 .kind-strip-item .cutout { inline-size: 30px; block-size: 24px; }
 
 /* Components (8.2): one card anatomy. Tile, title, subtitle, then kind on the left and readout on the right. */
-.workspace:not([data-diagram-kind="flowchart"]) .arch-node:not([data-shape],[data-kind="actor"]) .node-select-hit { padding: 0.8rem 0.9rem; border: 1px solid var(--cc-hair-2); border-radius: 10px; background: var(--cc-sheet); box-shadow: var(--cc-shadow-1); }
+.workspace:not([data-diagram-kind="flowchart"]) .arch-node:not([data-shape],[data-kind="actor"]) .node-select-hit { padding: 0.8rem 0.9rem; border: 1px solid var(--cc-hair-2); border-radius: 10px; background: var(--cc-sheet); box-shadow: var(--cc-node-shadow); }
 .workspace:not([data-diagram-kind="flowchart"]) .arch-node:not([data-shape],[data-kind="actor"]) .node-icon { inline-size: 30px; block-size: 30px; border-radius: 8px; border: 1px solid color-mix(in oklab, var(--node-accent) 35%, var(--cc-sheet)); background: color-mix(in oklab, var(--node-accent) 12%, var(--cc-sheet)); }
 .workspace:not([data-diagram-kind="flowchart"]) .arch-node:not([data-shape],[data-kind="actor"]) .node-top { display: flex; justify-content: space-between; align-items: flex-start; }
 .workspace:not([data-diagram-kind="flowchart"]) .arch-node:not([data-shape],[data-kind="actor"]) .node-title { font: var(--cc-font-title); }
@@ -1741,7 +1741,7 @@ body[data-presenting="true"] .page-strip { display: none; }
 .workspace:not([data-diagram-kind="flowchart"]) .arch-node[data-shape] .node-select-hit { padding-inline: 1rem; }
 
 /* Selected (8.5): a 2 px ink ring with a 3 px gap. */
-.arch-node:not([data-shape]) .node-select-hit[aria-pressed="true"] { border-color: var(--cc-ink); outline: 2px solid var(--cc-ink); outline-offset: 3px; box-shadow: var(--cc-shadow-1); }
+.arch-node:not([data-shape]) .node-select-hit[aria-pressed="true"] { border-color: var(--cc-ink); outline: 2px solid var(--cc-ink); outline-offset: 3px; box-shadow: var(--cc-node-shadow); }
 
 /* Badges (8.2): lock, comment and level share one row on the bottom edge. */
 .arch-node .node-lock-badge, .arch-node .node-comment-badge, .arch-node .node-level-badge { inset: auto auto -8px auto; inline-size: 16px; min-inline-size: 16px; block-size: 16px; padding: 0; box-shadow: none; background: var(--cc-sheet); border: 1px solid var(--cc-hair-2); color: var(--cc-ink-3); font-size: 10px; }
@@ -1753,10 +1753,10 @@ body[data-presenting="true"] .page-strip { display: none; }
 /* States (8.5): a ring, the light, and a word. Colour never stands alone. */
 .arch-node[data-chaos] { --st: var(--cc-ink-3); }
 .arch-node[data-chaos="failed"] { --st: var(--cc-rose); }
-.arch-node[data-chaos="degraded"], .arch-node[data-chaos="slowed"], .arch-node[data-chaos="at-risk"], .arch-node[data-chaos="delayed"], .arch-node[data-chaos="buffering"] { --st: var(--cc-amber, #d97706); }
-.arch-node[data-chaos="rerouted"], .arch-node[data-chaos="bypassed"] { --st: var(--cc-blue); }
+.arch-node:is([data-chaos="degraded"], [data-chaos="slowed"], [data-chaos="at-risk"], [data-chaos="delayed"], [data-chaos="buffering"]) { --st: var(--cc-amber, #d97706); }
+.arch-node:is([data-chaos="rerouted"], [data-chaos="bypassed"]) { --st: var(--cc-blue); }
 .arch-node[data-chaos] .node-select-hit { border-color: var(--st); box-shadow: var(--cc-shadow-1); outline: 2px solid var(--st); outline-offset: 0; }
-.arch-node[data-chaos="delayed"] .node-select-hit, .arch-node[data-chaos="buffering"] .node-select-hit, .arch-node[data-chaos="rerouted"] .node-select-hit, .arch-node[data-chaos="bypassed"] .node-select-hit { outline-style: dashed; }
+.arch-node:is([data-chaos="delayed"], [data-chaos="buffering"], [data-chaos="rerouted"], [data-chaos="bypassed"]) .node-select-hit { outline-style: dashed; }
 .arch-node[data-chaos="slowed"] .node-select-hit { outline-style: solid; }
 .arch-node[data-chaos="unreachable"] .node-select-hit { outline-width: 1px; outline-style: dashed; filter: grayscale(1); opacity: 0.55; }
 @property --cc-hatch { syntax: "<percentage>"; inherits: false; initial-value: 6%; }
@@ -1767,8 +1767,8 @@ body[data-presenting="true"] .page-strip { display: none; }
 .arch-node[data-chaos] .chaos-badge { background: var(--cc-sheet); color: var(--st); border: 1px solid var(--st); font: 600 11px/1.3 var(--cc-font-sans, inherit); }
 .arch-node[data-chaos="unreachable"] .chaos-badge { color: var(--cc-ink-2); }
 .arch-node:not([data-shape],[data-kind="actor"])[data-chaos] .chaos-badge { inset-block-start: 0.7rem; inset-inline-start: auto; inset-inline-end: 1.8rem; transform: none; padding: 0; background: none; border: 0; }
-.arch-node[data-shape="rounded"]:not([data-chaos]) .node-select-hit, .arch-node[data-shape="pill"]:not([data-chaos]) .node-select-hit { background: color-mix(in oklab, var(--node-accent) 5%, var(--cc-sheet)); border: 1.25px solid color-mix(in oklab, var(--node-accent) 58%, var(--cc-sheet)); box-shadow: var(--cc-shadow-1); }
-.arch-node[data-shape="rounded"] .node-select-hit[aria-pressed="true"], .arch-node[data-shape="pill"] .node-select-hit[aria-pressed="true"] { border-color: var(--cc-ink); outline: 2px solid var(--cc-ink); outline-offset: 3px; box-shadow: var(--cc-shadow-1); }
+.arch-node:is([data-shape="rounded"], [data-shape="pill"]):not([data-chaos]) .node-select-hit { background: color-mix(in oklab, var(--node-accent) 5%, var(--cc-sheet)); border: 1.25px solid color-mix(in oklab, var(--node-accent) 58%, var(--cc-sheet)); box-shadow: var(--cc-node-shadow); }
+.arch-node:is([data-shape="rounded"], [data-shape="pill"]) .node-select-hit[aria-pressed="true"] { border-color: var(--cc-ink); outline: 2px solid var(--cc-ink); outline-offset: 3px; box-shadow: var(--cc-node-shadow); }
 
 /* Fluid wire geometry, bridge casings, arrowheads, and stops live in studio/lines.css (V4 MP2). */
 /* D8: Design is still. The flow only moves on hover, selection or a highlighted path, or with the preference on. */
@@ -1979,6 +1979,7 @@ body:not([data-animate-wires]) .workspace[data-lens="design"] .conduit-group:not
 
 /* S10 (6.6): below 56rem SW and SE collapse to one button each. SW shows the open page (tap for the next); SE shows the zoom readout, and Fit moves into the view popover. */
 .view-fit { display: none; }
+.view-check { display: flex; align-items: center; gap: 0.45rem; font: var(--cc-font-small); color: var(--cc-ink-2); cursor: pointer; }
 @media (max-width: 56rem) {
   .page-tab[aria-selected="false"] { display: none; }
   .page-strip:has(.page-tab:nth-child(2)) .page-add { display: none; }

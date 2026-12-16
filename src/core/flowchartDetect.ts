@@ -39,9 +39,8 @@ export function detectedFlowchartPlate(node: {
 }): { kind: NodeKind; shape: NodeShape; accent: StreamTone } {
   const raw = node.shape ?? 'card';
   let shape: NodeShape;
-  if (raw === 'circle') shape = 'pill';
-  else if (raw === 'asymmetric') shape = 'trapezoid';
-  else if (raw === 'bucket') shape = 'rounded';
+  if (raw === 'bucket') shape = 'rounded';
+  else if (raw === 'card' && node.kind === 'client') shape = 'parallelogram';
   else if (raw === 'card') shape = node.kind === 'core' ? 'card' : 'rounded';
   else shape = raw;
 

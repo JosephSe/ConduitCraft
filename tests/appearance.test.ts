@@ -51,9 +51,24 @@ describe('appearance changes on several components', () => {
     );
     assert.deepEqual(
       flow.map((o) => o.label),
-      ['Start / End', 'Step', 'Decision', 'Input / Output', 'Wait / Event', 'Subflow'],
+      [
+        'Start / End',
+        'Step',
+        'Decision',
+        'Input / Output',
+        'Connector',
+        'Off-page connector',
+        'Subflow',
+        'Document',
+        'Database',
+        'Wait / Event',
+        'Delay',
+        'Manual input',
+        'Manual operation',
+        'Display / Flag',
+      ],
     );
-    assert.equal(flow.some((o) => o.shape === 'circle' || o.shape === 'asymmetric' || o.shape === 'bucket'), false);
+    assert.equal(flow.some((o) => o.shape === 'bucket'), false);
 
     const arch = NODE_SHAPES.map((shape) => ({ shape, label: NODE_SHAPE_LABELS[shape] }));
     assert.deepEqual(shapeOptionsFor('architecture'), arch);

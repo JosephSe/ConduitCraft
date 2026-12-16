@@ -256,7 +256,7 @@ export function resolveCssVariables(
 export function cleanClonedStage(clone: HTMLElement, options?: { preserveSelection?: boolean }): void {
   // 1. Remove interactive handles and ports
   const handlesAndPorts = clone.querySelectorAll(
-    '.drag-handle, .node-drag-handle, .sim-drag-handle, .node-port, .waypoint-handle, .conduit-waypoint-handle, .wire-handle, .flow-spur'
+    '.drag-handle, .node-drag-handle, .sim-drag-handle, .node-port, .waypoint-handle, .conduit-waypoint-handle, .wire-handle, .flow-spur, #wire-handles-svg'
   );
   handlesAndPorts.forEach((el) => el.remove());
   // Traffic beads are live-only: a picture draws the CSS capsule train instead (see trafficBeads.ts).
@@ -632,10 +632,17 @@ export function renderStagePictureSvg(
 
   if (frame) paintScenario(clone, frame);
   if (crop) hideNotesOutside(clone, crop);
-  clone.removeAttribute('id');
+  clone.id = 'stage-world';
   // The live stage uses CSS zoom. This picture keeps the previous scale transform.
   clone.style.removeProperty('zoom');
   clone.style.transformOrigin = '0 0';
+  if (!currentView) {
+    // Whole-diagram exports (PNG, DOM SVG, GIF) always render at 100% camera view, regardless of canvas zoom.
+    clone.style.setProperty('--cam-scale', '1');
+    clone.style.setProperty('--k', '1');
+    clone.style.setProperty('--inv-zoom', '1');
+    clone.setAttribute('data-lod', 'high');
+  }
 
   // Output pixels per stage pixel (per screen pixel for the current view), for the title block.
   let pictureScale = 1;
@@ -669,9 +676,8 @@ export function renderStagePictureSvg(
   clone.style.maxWidth = 'none';
   clone.style.maxInlineSize = 'none';
 
-  // Ensure wires layer covers full stage dimensions
-  const cloneWires = clone.querySelector<SVGElement>('#wires-svg, .wires-layer');
-  if (cloneWires) {
+  // Ensure wire and label SVG layers cover full stage dimensions
+  clone.querySelectorAll<SVGElement>('#wires-svg, .wires-layer').forEach((cloneWires) => {
     cloneWires.setAttribute('viewBox', `0 0 ${stageWidth} ${stageHeight}`);
     cloneWires.setAttribute('width', String(stageWidth));
     cloneWires.setAttribute('height', String(stageHeight));
@@ -680,7 +686,7 @@ export function renderStagePictureSvg(
     cloneWires.style.maxWidth = 'none';
     cloneWires.style.maxInlineSize = 'none';
     cloneWires.style.overflow = 'visible';
-  }
+  });
 
   const shell = document.createElement('section');
   shell.className = 'canvas-shell';
@@ -690,6 +696,7 @@ export function renderStagePictureSvg(
   const resolvedVars = getResolvedWlVariables();
 
   const root = document.createElement('div');
+  root.id = 'workspace';
   root.className = 'workspace';
   if (liveWorkspace) {
     for (const name of liveWorkspace.getAttributeNames()) {

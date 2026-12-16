@@ -721,6 +721,8 @@ function syncTagFilter(): void {
   }
   for (const select of document.querySelectorAll<HTMLSelectElement>('.js-colour-by')) select.value = app.colourBy;
   for (const select of document.querySelectorAll<HTMLSelectElement>('.js-diagram-style')) select.value = (app.levelRoot ?? app.doc).style ?? '';
+  const showShadows = (app.levelRoot ?? app.doc).showShadows !== false;
+  for (const chk of document.querySelectorAll<HTMLInputElement>('.js-show-shadows')) chk.checked = showShadows;
 }
 
 /** "Colour by" and "tag" controls: the view popover. */
@@ -732,6 +734,15 @@ export function bindViewFilters(): void {
       const style = normalizeStyle(select.value);
       if (style) root.style = style;
       else delete root.style;
+      renderAll(false);
+    });
+  }
+  for (const chk of document.querySelectorAll<HTMLInputElement>('.js-show-shadows')) {
+    chk.addEventListener('change', () => {
+      pushHistory();
+      const root = app.levelRoot ?? app.doc;
+      if (chk.checked) delete root.showShadows;
+      else root.showShadows = false;
       renderAll(false);
     });
   }
