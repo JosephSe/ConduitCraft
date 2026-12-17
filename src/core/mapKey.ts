@@ -1,8 +1,8 @@
 /**
- * Pure data model and helpers for the V4 always-visible map Key (DK4).
- * Lists wire tones in layout order (left-to-right or top-down) and updates custom legend labels.
+ * Pure data model and helpers for the inline MAP KEY (DK4).
+ * Lists custom-added text legends in layout order (left-to-right or top-down) and computes tone selection targets.
  */
-import { MAX_LEGEND_LABEL, colourKey, toneName, type ColourBy } from './meta';
+import { MAX_LEGEND_LABEL, colourKey, effectiveTone, type ColourBy } from './meta';
 import { TONE_META } from '../shared/tones';
 import type { DiagramDocument, LegendEntry, StreamTone } from '../types';
 
@@ -15,11 +15,20 @@ export interface MapKeyRow {
   filterable: boolean;
 }
 
+export interface ToneSelectionTargets {
+  nodeIds: string[];
+  edgeIds: string[];
+  excludedEdgeIds: string[];
+  notesIds: string[];
+}
+
 const TONE_ORDER = Object.keys(TONE_META) as StreamTone[];
 
 /**
- * Collect the rows to show in the SW Key for `doc` under `colourBy`.
- * Under `'tone'`, lists tones used by wires in layout order; each row is dashed iff every wire of that tone is async.
+ * Collect the rows to show in the MAP KEY for `doc` under `colourBy`.
+ * Under `'tone'`, returns only tones with custom-added text legends in `doc.legend`, ordered by first layout
+ * appearance across nodes and wires (with unused custom entries appended in legend order).
+ * Each row is dashed iff at least one wire of that tone exists and every wire of that tone is async.
  */
 export function collectMapKeyRows(
   doc: Pick<DiagramDocument, 'nodes' | 'edges' | 'legend' | 'direction'>,
@@ -34,7 +43,21 @@ export function collectMapKeyRows(
       filterable: false,
     }));
   }
-  if (doc.edges.length === 0) return [];
+
+  const customEntries: LegendEntry[] = [];
+  const customByTone = new Map<StreamTone, LegendEntry>();
+  for (const entry of doc.legend ?? []) {
+    const label = entry.label.trim();
+    if (!label || customByTone.has(entry.tone)) continue;
+    const normalized: LegendEntry = {
+      tone: entry.tone,
+      label,
+      ...(entry.description ? { description: entry.description } : {}),
+    };
+    customByTone.set(entry.tone, normalized);
+    customEntries.push(normalized);
+  }
+  if (customEntries.length === 0) return [];
 
   const coords = new Map<string, { x: number; y: number }>();
   for (const node of doc.nodes) {
@@ -42,38 +65,95 @@ export function collectMapKeyRows(
   }
 
   const topDown = doc.direction === 'TD';
-  const sorted = doc.edges.map((edge, index) => {
-    const pos = coords.get(edge.from) ?? coords.get(edge.to);
-    const primary = pos ? (topDown ? pos.y : pos.x) : Number.POSITIVE_INFINITY;
-    const secondary = pos ? (topDown ? pos.x : pos.y) : Number.POSITIVE_INFINITY;
-    return { edge, index, primary, secondary };
+  const items: Array<{ tone: StreamTone; primary: number; secondary: number; order: number }> = [];
+  doc.nodes.forEach((node, index) => {
+    items.push({
+      tone: node.accent,
+      primary: topDown ? node.y : node.x,
+      secondary: topDown ? node.x : node.y,
+      order: index,
+    });
   });
+  doc.edges.forEach((edge, index) => {
+    const pos = coords.get(edge.from) ?? coords.get(edge.to);
+    items.push({
+      tone: edge.tone,
+      primary: pos ? (topDown ? pos.y : pos.x) : Number.POSITIVE_INFINITY,
+      secondary: pos ? (topDown ? pos.x : pos.y) : Number.POSITIVE_INFINITY,
+      order: doc.nodes.length + index,
+    });
+  });
+  items.sort((a, b) => a.primary - b.primary || a.secondary - b.secondary || a.order - b.order);
 
-  sorted.sort((a, b) => a.primary - b.primary || a.secondary - b.secondary || a.index - b.index);
+  const layoutRank = new Map<StreamTone, number>();
+  for (const item of items) {
+    if (!layoutRank.has(item.tone)) layoutRank.set(item.tone, layoutRank.size);
+  }
 
-  const orderedTones: StreamTone[] = [];
   const allAsync = new Map<StreamTone, boolean>();
-  for (const { edge } of sorted) {
+  for (const edge of doc.edges) {
     const prev = allAsync.get(edge.tone);
     if (prev === undefined) {
-      orderedTones.push(edge.tone);
       allAsync.set(edge.tone, edge.sync === 'async');
     } else if (prev && edge.sync !== 'async') {
       allAsync.set(edge.tone, false);
     }
   }
 
-  return orderedTones.map((tone) => {
-    const entry = doc.legend?.find((item) => item.tone === tone);
-    return {
-      tone,
-      label: toneName(doc.legend, tone, TONE_META[tone].shortLabel),
-      ...(entry?.description ? { description: entry.description } : {}),
-      dashed: allAsync.get(tone) === true,
-      editable: true,
-      filterable: true,
-    };
-  });
+  const ordered = customEntries
+    .map((entry, idx) => ({
+      entry,
+      rank: layoutRank.get(entry.tone) ?? Number.POSITIVE_INFINITY,
+      idx,
+    }))
+    .sort((a, b) => a.rank - b.rank || a.idx - b.idx);
+
+  return ordered.map(({ entry }) => ({
+    tone: entry.tone,
+    label: entry.label,
+    ...(entry.description ? { description: entry.description } : {}),
+    dashed: allAsync.get(entry.tone) === true,
+    editable: true,
+    filterable: true,
+  }));
+}
+
+/**
+ * Collect all node IDs and edge IDs matching `tone`, plus non-matching touching edges to exclude from
+ * multi-selection spotlight so only matching components and wires stay highlighted.
+ */
+export function selectToneTargets(
+  doc: Pick<DiagramDocument, 'nodes' | 'edges'> & Partial<Pick<DiagramDocument, 'notesCards'>>,
+  tone: StreamTone,
+  colourBy: ColourBy = 'tone',
+): ToneSelectionTargets {
+  const nodeIds: string[] = [];
+  const nodeIdSet = new Set<string>();
+  for (const node of doc.nodes) {
+    if (effectiveTone(doc, node, colourBy) === tone) {
+      nodeIds.push(node.id);
+      nodeIdSet.add(node.id);
+    }
+  }
+
+  const edgeIds: string[] = [];
+  const excludedEdgeIds: string[] = [];
+  for (const edge of doc.edges) {
+    if (edge.tone === tone) {
+      edgeIds.push(edge.id);
+    } else if (nodeIdSet.has(edge.from) || nodeIdSet.has(edge.to)) {
+      excludedEdgeIds.push(edge.id);
+    }
+  }
+
+  const notesIds: string[] = [];
+  for (const card of doc.notesCards ?? []) {
+    if (card.variant === 'callout' && card.anchorId && nodeIdSet.has(card.anchorId)) {
+      notesIds.push(card.id);
+    }
+  }
+
+  return { nodeIds, edgeIds, excludedEdgeIds, notesIds };
 }
 
 /**

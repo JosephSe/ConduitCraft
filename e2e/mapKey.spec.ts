@@ -1,8 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { openLumenRelay, runPaletteCommand } from './helpers';
+import { dropFile, openLumenRelay, runPaletteCommand } from './helpers';
 
-test('Showcase View 1 shows the SW Key in layout order with 26x4 swatches and passes axe', async ({ page }) => {
+test('Showcase View 1 shows the inline Map key in layout order with custom legends only and passes axe', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await runPaletteCommand(page, 'Load Showcase');
@@ -10,7 +10,6 @@ test('Showcase View 1 shows the SW Key in layout order with 26x4 swatches and pa
 
   const keyCard = page.locator('#legend-card');
   await expect(keyCard).toBeVisible();
-  await expect(page.locator('#btn-legend-key')).toBeHidden();
 
   const labels = await keyCard.locator('.map-key-row .map-key-label').allTextContents();
   expect(labels.length).toBe(5);
@@ -20,8 +19,8 @@ test('Showcase View 1 shows the SW Key in layout order with 26x4 swatches and pa
 
   const swatchBox = await keyCard.locator('.map-key-swatch').first().boundingBox();
   expect(swatchBox).not.toBeNull();
-  expect(Math.round(swatchBox!.width)).toBe(26);
-  expect(Math.round(swatchBox!.height)).toBe(4);
+  expect(Math.round(swatchBox!.width)).toBe(18);
+  expect(Math.round(swatchBox!.height)).toBe(3);
 
   const axe = await new AxeBuilder({ page })
     .include('#legend-card')
@@ -30,11 +29,11 @@ test('Showcase View 1 shows the SW Key in layout order with 26x4 swatches and pa
   expect(axe.violations).toEqual([]);
 });
 
-test('hover and keyboard focus on a Key row dim non-matching wires to 13% and clear on leave/blur', async ({ page }) => {
+test('hover, focus, and click on a Map key item highlight/select all matching components and wires', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  await openLumenRelay(page);
-  await expect(page.locator('.conduit-group').first()).toBeVisible();
+  await runPaletteCommand(page, 'Load Showcase');
+  await expect(page.locator('.conduit-group').first()).toBeVisible({ timeout: 20_000 });
 
   const rows = page.locator('#legend-card-list .map-key-row[data-tone]');
   const count = await rows.count();
@@ -63,40 +62,69 @@ test('hover and keyboard focus on a Key row dim non-matching wires to 13% and cl
   await expect.poll(() => wireOpacity(secondTone)).toBe('1');
   await expect.poll(async () => Number(await wireOpacity(firstTone))).toBeCloseTo(0.13, 2);
 
-  await page.locator('#canvas-viewport').click({ position: { x: 8, y: 8 } });
+  // Clicking a legend item selects & highlights all components, wires, and anchored callouts in that color.
+  await firstRow.click();
+  await expect(firstRow).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#stage-world')).toHaveAttribute('data-key', firstTone);
+  const matchingNodeCount = await page.locator(`.arch-node[data-accent="${firstTone}"]`).count();
+  expect(matchingNodeCount).toBeGreaterThan(0);
+  await expect(page.locator(`.arch-node[data-accent="${firstTone}"] .node-select-hit[aria-pressed="true"]`)).toHaveCount(matchingNodeCount);
+
+  // Clicking the active legend item again clears selection; moving away clears hover/focus highlight.
+  await firstRow.click();
+  await expect(firstRow).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.arch-node .node-select-hit[aria-pressed="true"]')).toHaveCount(0);
+  await page.mouse.move(400, 200);
+  await firstRow.evaluate((el) => (el as HTMLElement).blur());
   await expect(page.locator('#stage-world')).not.toHaveAttribute('data-key', /.+/);
 });
 
-test('clicking a Key row renames the legend label in place as one undo step', async ({ page }) => {
+test('Map key hover and click fade non-matching callouts and highlight/select matching callouts', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  await openLumenRelay(page);
+  const seeded = {
+    title: 'Callout key',
+    nodes: [
+      { id: 'n1', kind: 'service', title: 'API', subtitle: '', x: 260, y: 260, width: 180, height: 110, accent: 'blue' },
+      { id: 'n2', kind: 'store', title: 'DB', subtitle: '', x: 580, y: 260, width: 180, height: 110, accent: 'emerald' },
+    ],
+    edges: [],
+    zones: [],
+    notesCards: [
+      { id: 'c1', title: 'Blue callout', code: '', x: 260, y: 180, items: [], variant: 'callout', anchorId: 'n1', dx: 0, dy: -80 },
+      { id: 'c2', title: 'Emerald callout', code: '', x: 580, y: 180, items: [], variant: 'callout', anchorId: 'n2', dx: 0, dy: -80 },
+    ],
+    legend: [
+      { tone: 'blue', label: 'Primary' },
+      { tone: 'emerald', label: 'Data' },
+    ],
+    simulations: [],
+  };
+  await dropFile(page, 'callout-key.blueprint.json', JSON.stringify({ kind: 'conduitcraft.blueprint', version: 15, document: seeded }));
 
-  const row = page.locator('#legend-card-list .map-key-row[data-tone]').first();
-  const tone = (await row.getAttribute('data-tone'))!;
-  const original = (await row.locator('.map-key-label').textContent())!.trim();
+  const calloutBlue = page.locator('.blueprint-spec.is-callout[data-accent="blue"]');
+  const calloutEmerald = page.locator('.blueprint-spec.is-callout[data-accent="emerald"]');
+  await expect(calloutBlue).toHaveCount(1);
+  await expect(calloutEmerald).toHaveCount(1);
+  await expect(calloutBlue).toHaveCSS('border-radius', '10px');
 
-  await row.click();
-  const input = page.locator('#legend-card-list .map-key-input');
-  await expect(input).toBeFocused();
-  await input.fill('Checkout API');
-  await input.press('Enter');
+  const blueRow = page.locator('#legend-card-list .map-key-row[data-tone="blue"]');
+  await blueRow.hover();
+  await expect.poll(async () => Number(await calloutBlue.evaluate((el) => getComputedStyle(el).opacity))).toBe(1);
+  await expect.poll(async () => Number(await calloutEmerald.evaluate((el) => getComputedStyle(el).opacity))).toBeCloseTo(0.25, 2);
 
-  const updatedRow = page.locator(`#legend-card-list .map-key-row[data-tone="${tone}"]`);
-  await expect(updatedRow).toHaveText('Checkout API');
-
-  await page.locator('#canvas-viewport').click({ position: { x: 8, y: 8 } });
-  await page.keyboard.press('ControlOrMeta+z');
-  await expect(page.locator(`#legend-card-list .map-key-row[data-tone="${tone}"]`)).toHaveText(original);
+  await blueRow.click();
+  await expect(calloutBlue).toHaveClass(/is-selected/);
+  await expect(calloutEmerald).not.toHaveClass(/is-selected/);
+  await expect.poll(async () => Number(await calloutEmerald.evaluate((el) => getComputedStyle(el).opacity))).toBeCloseTo(0.25, 2);
 });
 
-test('empty canvas shows blank Key copy, and async-only tone shows a dashed swatch', async ({ page }) => {
+test('Map key stays hidden without custom legends and appears with dashed swatch for async-only custom legend', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => localStorage.setItem('conduitcraft-first-run-seen', '1'));
   await page.goto('/');
 
-  await expect(page.locator('#legend-card')).toBeVisible();
-  await expect(page.locator('#legend-card-list .map-key-empty')).toHaveText('Lines you draw will be listed here.');
+  await expect(page.locator('#legend-card')).toBeHidden();
 
   await page.locator('#dock .dock-fav').nth(0).click();
   await page.mouse.click(420, 320);
@@ -117,10 +145,10 @@ test('empty canvas shows blank Key copy, and async-only tone shows a dashed swat
   await page.mouse.up();
 
   await expect(page.locator('.conduit-group')).toHaveCount(1);
-  await expect(page.locator('#legend-card-list .map-key-swatch')).toHaveCount(1);
-  await expect(page.locator('#legend-card-list .map-key-swatch.is-dashed')).toHaveCount(0);
+  // Still hidden because no custom legend label has been added yet.
+  await expect(page.locator('#legend-card')).toBeHidden();
 
-  // Select the wire by clicking its midpoint and switch it to async.
+  // Select the wire and switch it to async.
   const mid = await page.evaluate(() => {
     const path = document.querySelector<SVGPathElement>('.conduit-group .conduit-hit');
     const ctm = path?.getScreenCTM();
@@ -133,31 +161,17 @@ test('empty canvas shows blank Key copy, and async-only tone shows a dashed swat
   await page.keyboard.press('v');
   await page.mouse.click(mid!.x, mid!.y);
   await page.locator('#prop-edge-sync').selectOption('async');
+
+  // Add a custom legend for blue in Document Inspector.
+  await page.locator('#canvas-viewport').click({ position: { x: 8, y: 8 } });
+  if ((await page.locator('#workspace').getAttribute('data-inspector-collapsed')) === 'true') await page.keyboard.press(']');
+  await page.locator('#prop-legend-blue').fill('Async bus');
+
+  await expect(page.locator('#legend-card')).toBeVisible();
+  await expect(page.locator('#legend-card-list .map-key-label')).toHaveText(['Async bus']);
   await expect(page.locator('#legend-card-list .map-key-swatch.is-dashed')).toHaveCount(1);
-});
 
-test('collapse state of the Key persists across reload', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
-  await openLumenRelay(page);
-
-  await expect(page.locator('#legend-card')).toBeVisible();
-  await expect(page.locator('#btn-legend-key')).toBeHidden();
-
-  await page.locator('#btn-key-collapse').click();
-  await expect(page.locator('#legend-card')).toBeHidden();
-  await expect(page.locator('#btn-legend-key')).toBeVisible();
-
-  await page.reload();
+  // Without custom legends (like Lumen Relay), Map key remains hidden.
   await openLumenRelay(page);
   await expect(page.locator('#legend-card')).toBeHidden();
-  await expect(page.locator('#btn-legend-key')).toBeVisible();
-
-  await page.locator('#btn-legend-key').click();
-  await expect(page.locator('#legend-card')).toBeVisible();
-  await expect(page.locator('#btn-legend-key')).toBeHidden();
-
-  await page.reload();
-  await openLumenRelay(page);
-  await expect(page.locator('#legend-card')).toBeVisible();
 });

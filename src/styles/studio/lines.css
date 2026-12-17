@@ -158,6 +158,20 @@
   opacity: 1;
 }
 
+#stage-world[data-key] :is(.arch-node, .blueprint-spec.is-callout) {
+  opacity: 0.25;
+}
+
+#stage-world[data-key="blue"] :is(.arch-node, .blueprint-spec.is-callout)[data-accent="blue"],
+#stage-world[data-key="emerald"] :is(.arch-node, .blueprint-spec.is-callout)[data-accent="emerald"],
+#stage-world[data-key="rose"] :is(.arch-node, .blueprint-spec.is-callout)[data-accent="rose"],
+#stage-world[data-key="violet"] :is(.arch-node, .blueprint-spec.is-callout)[data-accent="violet"],
+#stage-world[data-key="amber"] :is(.arch-node, .blueprint-spec.is-callout)[data-accent="amber"],
+#stage-world[data-key="cyan"] :is(.arch-node, .blueprint-spec.is-callout)[data-accent="cyan"],
+#stage-world[data-key="fuchsia"] :is(.arch-node, .blueprint-spec.is-callout)[data-accent="fuchsia"] {
+  opacity: 1;
+}
+
 #workspace[data-lens="design"] #stage-world[data-lod="high"] #wire-labels-svg .conduit-badge-hit[data-fits="1"],
 #workspace[data-diagram-kind="flowchart"][data-lens="design"] #stage-world:not([data-lod="low"]) #wire-labels-svg .conduit-badge-hit[data-fits="1"],
 #wire-labels-svg .conduit-badge-hit:is(.is-hovered, .is-selected, .is-highlighted),
