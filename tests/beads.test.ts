@@ -125,6 +125,21 @@ describe('traffic beads', () => {
     assert.ok(Math.abs(m0[0].pos - mEnd[0].pos) < 1e-9);
     const expectedManualStep = BEAD_SPEED_MANUAL * (1.8 / 36);
     assert.ok(m1.some((b) => Math.abs(b.pos - (m0[0].pos + expectedManualStep)) < 1e-9));
+
+    // Sparse wires never crowd beads on long slow/manual wires.
+    const longManual = beadPositionsForPhase(600, { sync: 'manual', phase: 0, loopDurationMs: 1800 });
+    assert.strictEqual(longManual.length, 1);
+    assert.strictEqual(longManual[0].opacity, 1);
+    const longManualEnd = beadPositionsForPhase(600, { sync: 'manual', phase: 1, loopDurationMs: 1800 });
+    assert.ok(Math.abs(longManual[0].pos - longManualEnd[0].pos) < 1e-9);
+
+    const slowManual = beadPositionsForPhase(600, { sync: 'manual', flowScale: 4, phase: 0, loopDurationMs: 1800 });
+    const slowManualNext = beadPositionsForPhase(600, { sync: 'manual', flowScale: 4, phase: 1 / 36, loopDurationMs: 1800 });
+    assert.strictEqual(slowManual.length, 1);
+    assert.ok(Math.abs(slowManualNext[0].pos - slowManual[0].pos - (BEAD_SPEED_MANUAL / 4) * (1.8 / 36)) < 1e-9);
+
+    const slowSync = beadPositionsForPhase(600, { sync: 'sync', flowScale: 4, phase: 0, loopDurationMs: 1800 });
+    assert.strictEqual(slowSync.length, beadCount(600));
   });
 });
 

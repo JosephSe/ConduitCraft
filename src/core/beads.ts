@@ -106,6 +106,7 @@ export interface LoopBeadPosition {
   pos: number;
   reverse: boolean;
   visible: boolean;
+  opacity?: number;
 }
 
 export interface LoopBeadOptions {
@@ -121,22 +122,43 @@ export interface LoopBeadOptions {
 
 /**
  * Deterministic bead positions for a normalized loop phase in [0, 1).
- * Beads travel at the wire's live px/s speed (`beadSpeed * slowFactor`) and inter-bead spacing
- * is snapped to an exact divisor of the loop travel distance so phase 0 and phase 1 align identically.
+ * Fast/normal wires use a continuous periodic train whose spacing divides one loop's travel;
+ * slow and human/manual wires keep their live sparse bead count with a shifted-phase cross-fade
+ * so packets never crowd together while still moving at exact px/s speed and looping seamlessly.
  */
 export function beadPositionsForPhase(length: number, options: LoopBeadOptions): LoopBeadPosition[] {
   if (!(length > 1)) return [];
   const mode: WireSync = options.sync ?? (options.async ? 'async' : 'sync');
   const rawSpeed = beadSpeed(mode, options.flowScale) * (options.slow ? BEAD_SLOW_FACTOR : 1);
   const durationSec = Math.max(0.1, options.loopDurationMs / 1000);
-  const travel = Math.max(36, rawSpeed * durationSec);
+  const travel = rawSpeed * durationSec;
+  const loop = length + BEAD_RUN_OUT;
   const baseSpacing = mode === 'manual' ? BEAD_SPACING_MANUAL : BEAD_SPACING;
-  const targetSpacing = Math.min(baseSpacing, length + BEAD_RUN_OUT);
-  const cycles = Math.max(1, Math.round(travel / targetSpacing));
-  const spacing = travel / cycles;
   const phase = ((options.phase % 1) + 1) % 1;
   const seed = idPhase(options.id ?? '');
   const maxTail = mode === 'async' ? ASYNC_BEAD_PARTS[0].back : 0;
+  const minContinuousSpacing = mode === 'manual' ? Math.min(BEAD_SPACING_MANUAL, loop) : Math.min(180, loop);
+
+  if (travel < minContinuousSpacing) {
+    const count = beadCount(length, Boolean(options.twoWay), mode);
+    const u = (phase + 0.5) % 1;
+    const FADE_EDGE = 0.14;
+    const fade = u < FADE_EDGE ? u / FADE_EDGE : u > 1 - FADE_EDGE ? (1 - u) / FADE_EDGE : 1;
+    const jitter = (seed / 60 - 0.5) * Math.min(60, length * 0.3);
+    const out: LoopBeadPosition[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const center = ((i + 0.5) / count) * length + jitter;
+      const start = (((center - 0.5 * travel) % loop) + loop) % loop;
+      const pos = (start + u * travel) % loop;
+      const visible = pos <= length + maxTail && fade > 0.01;
+      out.push({ pos, reverse: Boolean(options.twoWay) && i % 2 === 1, visible, opacity: fade });
+    }
+    return out;
+  }
+
+  const targetSpacing = Math.min(baseSpacing, loop);
+  const cycles = Math.max(1, Math.round(travel / targetSpacing));
+  const spacing = travel / cycles;
   const out: LoopBeadPosition[] = [];
 
   const addGroup = (reverse: boolean) => {
@@ -144,7 +166,7 @@ export function beadPositionsForPhase(length: number, options: LoopBeadOptions):
     const base = (seed + (reverse ? spacing / 2 : 0)) % spacing;
     const first = (base + offset * spacing) % spacing;
     for (let pos = first; pos <= length + maxTail; pos += spacing) {
-      out.push({ pos, reverse, visible: true });
+      out.push({ pos, reverse, visible: true, opacity: 1 });
     }
   };
 

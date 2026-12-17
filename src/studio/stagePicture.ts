@@ -564,6 +564,8 @@ function paintTrafficBeads(
     if (transform) layer.setAttribute('transform', transform);
 
     for (const bead of visibleBeads) {
+      const beadOpacity = bead.opacity ?? 1;
+      if (beadOpacity <= 0.01) continue;
       const beadEl = document.createElementNS(SVG_NS, 'g');
       beadEl.setAttribute('class', 'cc-bead');
       for (const part of partsDef) {
@@ -595,7 +597,8 @@ function paintTrafficBeads(
           el.setAttribute('cx', pt.x.toFixed(1));
           el.setAttribute('cy', pt.y.toFixed(1));
         }
-        if (part.opacity < 1) el.setAttribute('opacity', String(part.opacity));
+        const finalOpacity = part.opacity * beadOpacity;
+        if (finalOpacity < 0.999) el.setAttribute('opacity', finalOpacity.toFixed(2));
         beadEl.append(el);
       }
       if (beadEl.childElementCount > 0) layer.append(beadEl);
