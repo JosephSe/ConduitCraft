@@ -15,6 +15,7 @@ import {
   createBlankDocument,
   createNodeFromStencil,
 } from '../src/templates/presets.ts';
+import { renderDiagramSvg } from '../src/exporter/diagramSvg.ts';
 import type { EdgeRouteMode } from '../src/types.ts';
 
 describe('ConduitCraft Core Engine — Parser, Routing & Round-Trip Tests', () => {
@@ -373,5 +374,148 @@ describe('wires out and back between the same two components, on different sides
     for (const end of [inEnd, outStart]) assert.ok(Math.abs(end[0] - cx) <= 10, `x ${end[0]}`);
     // The wires under the bottom stay apart too.
     assert.notDeepEqual(routed.get('back')!.endPoint, routed.get('return')!.startPoint);
+  });
+});
+
+describe('Adjustable wire bend position', () => {
+  it('moves the vertical segment of orthogonal and step Z-elbows and clamps within port bounds', () => {
+    const doc = createBlankDocument();
+    const src = createNodeFromStencil('core', 100, 100, 0);
+    const dst = createNodeFromStencil('core', 600, 320, 1);
+    doc.nodes = [src, dst];
+    doc.edges = [
+      {
+        id: 'w-ortho',
+        from: src.id,
+        to: dst.id,
+        sourcePort: 'right',
+        targetPort: 'left',
+        tone: 'blue',
+        route: 'orthogonal',
+        label: 'Flow',
+        animated: false,
+      },
+      {
+        id: 'w-step',
+        from: src.id,
+        to: dst.id,
+        sourcePort: 'right',
+        targetPort: 'left',
+        tone: 'blue',
+        route: 'step',
+        label: '',
+        animated: false,
+      },
+    ];
+
+    const initial = routeDiagramEdges(doc);
+    assert.equal(initial[0].bendHandle?.axis, 'x');
+    const defaultX = initial[0].bendHandle!.defaultCoord;
+    assert.equal(initial[0].bendHandle!.pos[0], defaultX);
+
+    // Move left, keeping orthogonal geometry (not converted into quadratic curve)
+    doc.edges[0].waypoint = [defaultX - 90, 290];
+    doc.edges[1].waypoint = [defaultX + 90, 290];
+    const moved = routeDiagramEdges(doc);
+    assert.equal(moved[0].bendHandle!.pos[0], defaultX - 90);
+    assert.ok(moved[0].pathD.includes(`Q ${defaultX - 90} `));
+    assert.equal(moved[1].bendHandle!.pos[0], defaultX + 90);
+    assert.ok(moved[1].pathD.includes(`L ${defaultX + 90} `));
+
+    // Clamping past left/right port bounds
+    doc.edges[0].waypoint = [-999, 290];
+    doc.edges[1].waypoint = [9999, 290];
+    const clamped = routeDiagramEdges(doc);
+    assert.equal(clamped[0].bendHandle!.pos[0], clamped[0].bendHandle!.range[0]);
+    assert.equal(clamped[1].bendHandle!.pos[0], clamped[1].bendHandle!.range[1]);
+
+    // SVG export uses the moved bend position
+    const svg = renderDiagramSvg(doc);
+    assert.ok(svg.includes(`Q ${clamped[0].bendHandle!.range[0]} `));
+  });
+
+  it('moves the horizontal segment of vertical orthogonal elbows via waypoint', () => {
+    const doc = createBlankDocument();
+    const src = createNodeFromStencil('core', 100, 100, 0);
+    const dst = createNodeFromStencil('core', 340, 500, 1);
+    doc.nodes = [src, dst];
+    doc.edges = [
+      {
+        id: 'w-vert',
+        from: src.id,
+        to: dst.id,
+        sourcePort: 'bottom',
+        targetPort: 'top',
+        tone: 'blue',
+        route: 'orthogonal',
+        label: '',
+        animated: false,
+      },
+    ];
+
+    const initial = routeDiagramEdges(doc)[0];
+    assert.equal(initial.bendHandle?.axis, 'y');
+    const shiftedY = initial.bendHandle!.defaultCoord - 40;
+    doc.edges[0].waypoint = [0, shiftedY];
+    const moved = routeDiagramEdges(doc)[0];
+    assert.equal(moved.bendHandle!.pos[1], shiftedY);
+    assert.ok(moved.pathD.includes(`${shiftedY}`));
+  });
+
+  it('moves under and over U-loops vertically while clearing ports, and preserves auto curve waypoints', () => {
+    const doc = createBlankDocument();
+    const src = createNodeFromStencil('core', 100, 220, 0);
+    const dst = createNodeFromStencil('core', 500, 220, 1);
+    doc.nodes = [src, dst];
+    doc.edges = [
+      {
+        id: 'w-under',
+        from: src.id,
+        to: dst.id,
+        sourcePort: 'bottom',
+        targetPort: 'bottom',
+        tone: 'blue',
+        route: 'under',
+        label: '',
+        animated: false,
+        waypoint: [300, 520],
+      },
+      {
+        id: 'w-over',
+        from: src.id,
+        to: dst.id,
+        sourcePort: 'top',
+        targetPort: 'top',
+        tone: 'blue',
+        route: 'over',
+        label: '',
+        animated: false,
+        waypoint: [300, 80],
+      },
+      {
+        id: 'w-auto',
+        from: src.id,
+        to: dst.id,
+        sourcePort: 'right',
+        targetPort: 'left',
+        tone: 'blue',
+        route: 'auto',
+        label: '',
+        animated: false,
+        waypoint: [420, 160],
+      },
+    ];
+
+    const [under, over, auto] = routeDiagramEdges(doc);
+    assert.equal(under.bendHandle?.axis, 'y');
+    assert.equal(under.bendHandle?.pos[1], 520);
+    assert.ok(under.pathD.includes('L ') && under.pathD.includes('520'));
+    assert.equal(over.bendHandle?.axis, 'y');
+    assert.equal(over.bendHandle?.pos[1], 80);
+    assert.ok(over.pathD.includes('L ') && over.pathD.includes('80'));
+
+    // Auto curve still emits its quadratic waypoint curve with no bendHandle
+    assert.equal(auto.bendHandle, undefined);
+    assert.ok(auto.pathD.includes('420 160 Q'));
   });
 });

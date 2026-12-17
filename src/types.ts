@@ -394,6 +394,17 @@ export interface DiagramEdge {
   tags?: string[];
 }
 
+export interface EdgeBendHandle {
+  /** 'x' slides a vertical middle segment left/right; 'y' slides a horizontal middle segment up/down. */
+  axis: 'x' | 'y';
+  /** World position at the centre of the movable middle segment. */
+  pos: [number, number];
+  /** Automatic (unmodified) coordinate along `axis`. */
+  defaultCoord: number;
+  /** Suggested [min, max] coordinate bounds along `axis` for the inspector slider. */
+  range: [number, number];
+}
+
 export interface RoutedDiagramEdge extends DiagramEdge {
   pathD: string;
   startPoint: [number, number];
@@ -411,6 +422,8 @@ export interface RoutedDiagramEdge extends DiagramEdge {
   isLoop?: boolean;
   /** Translation applied to separate parallel wires between the same pair of components. */
   laneOffset?: [number, number];
+  /** Interactive bend handle metadata when the route exposes an adjustable middle segment. */
+  bendHandle?: EdgeBendHandle;
 }
 
 export interface SimulationStep {

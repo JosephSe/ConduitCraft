@@ -8,6 +8,7 @@ import type {
   DiagramDocument,
   DiagramEdge,
   DiagramNode,
+  EdgeBendHandle,
   NodeKind,
   PortSide,
   RoutedDiagramEdge,
@@ -317,7 +318,7 @@ export function routeDiagramEdges(doc: DiagramDocument): RoutedDiagramEdge[] {
         const lane = laneInfo.get(e.id) || { index: 0, count: 1 };
 
         // Helper for bottom U-channel ("Under U-Loop")
-        const buildUnderLoop = (): RoutedDiagramEdge => {
+        const buildUnderLoop = (allowBend = false): RoutedDiagramEdge => {
           const [sx, sy] = getPortPoint(
             src,
             'bottom',
@@ -328,7 +329,7 @@ export function routeDiagramEdges(doc: DiagramDocument): RoutedDiagramEdge[] {
             'bottom',
             portOffsets.get(`${e.id}|dst`) ?? (hasUnderOut.has(dst.id) ? 0.16 : 0),
           );
-          const loopY = clearUnderRun(
+          const defaultY = clearUnderRun(
             Math.max(src.y + src.height, dst.y + dst.height) +
               58 +
               (underLoopCount > 2 ? (underLoopCount % 2) * 28 : 0) +
@@ -339,6 +340,8 @@ export function routeDiagramEdges(doc: DiagramDocument): RoutedDiagramEdge[] {
             dst,
           );
           underLoopCount++;
+          const minY = Math.max(sy, ty) + 20;
+          const loopY = allowBend && e.waypoint ? Math.max(minY, Math.round(e.waypoint[1])) : defaultY;
           const r = Math.min(20, Math.max(6, Math.abs(sx - tx) / 3));
           const dir = tx < sx ? -1 : 1;
           const pathD =
@@ -360,21 +363,33 @@ export function routeDiagramEdges(doc: DiagramDocument): RoutedDiagramEdge[] {
             badgePos: e.label ? [Math.round((sx + tx) / 2), loopY] : undefined,
             badgeWidth,
             isLoop: true,
+            ...(allowBend && Math.abs(sx - tx) >= 8
+              ? {
+                  bendHandle: {
+                    axis: 'y',
+                    pos: [Math.round((sx + tx) / 2), loopY],
+                    defaultCoord: defaultY,
+                    range: [minY, Math.max(defaultY + 180, loopY)],
+                  } satisfies EdgeBendHandle,
+                }
+              : {}),
           };
         };
 
         // Helper for top U-channel ("Over U-Loop")
-        const buildOverLoop = (): RoutedDiagramEdge => {
+        const buildOverLoop = (allowBend = false): RoutedDiagramEdge => {
           const [sx, sy] = getPortPoint(src, 'top', portOffsets.get(`${e.id}|src`) ?? 0);
           const [tx, ty] = getPortPoint(dst, 'top', portOffsets.get(`${e.id}|dst`) ?? 0);
           const minX = Math.min(sx, tx);
           const maxX = Math.max(sx, tx);
-          let loopY = clearOverRun(Math.min(src.y, dst.y) - 54 - lane.index * 30, minX, maxX, src, dst);
+          let defaultY = clearOverRun(Math.min(src.y, dst.y) - 54 - lane.index * 30, minX, maxX, src, dst);
           // Step up past any loop already drawn over the same stretch, so their runs never lie on top of each other.
           // Loops side by side (such as one into a component and one out of it) keep one line.
-          while (overLoops.some((l) => l.minX < maxX && minX < l.maxX && Math.abs(l.y - loopY) < 20)) {
-            loopY = clearOverRun(loopY - 24, minX, maxX, src, dst);
+          while (overLoops.some((l) => l.minX < maxX && minX < l.maxX && Math.abs(l.y - defaultY) < 20)) {
+            defaultY = clearOverRun(defaultY - 24, minX, maxX, src, dst);
           }
+          const maxY = Math.min(sy, ty) - 20;
+          const loopY = allowBend && e.waypoint ? Math.min(maxY, Math.round(e.waypoint[1])) : defaultY;
           overLoops.push({ minX, maxX, y: loopY });
           const r = Math.min(20, Math.max(6, Math.abs(sx - tx) / 3));
           const dir = tx < sx ? -1 : 1;
@@ -397,16 +412,26 @@ export function routeDiagramEdges(doc: DiagramDocument): RoutedDiagramEdge[] {
             badgePos: e.label ? [Math.round((sx + tx) / 2), loopY] : undefined,
             badgeWidth,
             isLoop: true,
+            ...(allowBend && Math.abs(sx - tx) >= 8
+              ? {
+                  bendHandle: {
+                    axis: 'y',
+                    pos: [Math.round((sx + tx) / 2), loopY],
+                    defaultCoord: defaultY,
+                    range: [Math.min(defaultY - 180, loopY), maxY],
+                  } satisfies EdgeBendHandle,
+                }
+              : {}),
           };
         };
 
         // 1. Explicit Routing Styles (always honored even when ports were chosen by port-dragging)
         if (e.route === 'under') {
-          return buildUnderLoop();
+          return buildUnderLoop(true);
         }
 
         if (e.route === 'over') {
-          return buildOverLoop();
+          return buildOverLoop(true);
         }
 
         if (e.route === 'fanout') {
@@ -539,11 +564,12 @@ export function routeDiagramEdges(doc: DiagramDocument): RoutedDiagramEdge[] {
           const endPt = dstPort();
           const eVec = sideDirVec(resolvedDstSide);
           const targetTip: [number, number] = [endPt[0] + eVec[0] * 6, endPt[1] + eVec[1] * 6];
-          const waypoints = buildOrthogonalWaypoints(
+          const { points: waypoints, bendHandle } = buildOrthogonalWaypoints(
             startPt,
             resolvedSrcSide,
             targetTip,
             resolvedDstSide,
+            e.waypoint,
           );
           const { pathD, midPoint } = buildOrthogonalPathFromPoints(
             waypoints,
@@ -556,6 +582,7 @@ export function routeDiagramEdges(doc: DiagramDocument): RoutedDiagramEdge[] {
             endPoint: endPt,
             badgePos: e.label ? midPoint : undefined,
             badgeWidth,
+            ...(bendHandle ? { bendHandle } : {}),
           };
         }
 
@@ -721,8 +748,10 @@ function finalizeRoutes(
   const out = routed.map((edge): RoutedDiagramEdge => {
     let next = edge;
 
-    // 1. Manual bend point: smooth curve through the waypoint
-    if (edge.waypoint) {
+    // 1. Manual bend point: smooth curve through the waypoint (orthogonal/step/U-loop consume waypoint as bend offset)
+    const usesBendHandle =
+      edge.route === 'orthogonal' || edge.route === 'step' || edge.route === 'under' || edge.route === 'over';
+    if (edge.waypoint && !usesBendHandle) {
       const [wx, wy] = edge.waypoint;
       const [sx, sy] = edge.startPoint;
       const [ex, ey] = edge.endPoint;
@@ -967,7 +996,7 @@ function sampleSideRoute(
   };
   if (route === 'straight') return polyline([start, end], 24);
   if (route === 'orthogonal' || route === 'step') {
-    return polyline(buildOrthogonalWaypoints(start, startSide, tip, endSide), 8);
+    return polyline(buildOrthogonalWaypoints(start, startSide, tip, endSide).points, 8);
   }
   const { c1, c2, targetTip } = portToPortBezierControls(start, startSide, end, endSide, route === 'bezier');
   const out: Point[] = [];
@@ -1051,43 +1080,98 @@ function buildOrthogonalWaypoints(
   startSide: Exclude<PortSide, 'auto'>,
   targetTip: [number, number],
   endSide: Exclude<PortSide, 'auto'>,
-): Array<[number, number]> {
+  waypoint?: [number, number],
+): { points: Array<[number, number]>; bendHandle?: EdgeBendHandle } {
   const sVec = sideDirVec(startSide);
   const eVec = sideDirVec(endSide);
   const sHoriz = startSide === 'left' || startSide === 'right';
   const eHoriz = endSide === 'left' || endSide === 'right';
   const stub = 28;
+  const clamp = (v: number, lo: number, hi: number) => Math.round(Math.max(lo, Math.min(hi, v)));
 
   if (sHoriz && eHoriz) {
     const forward = startSide !== endSide && (targetTip[0] - start[0]) * sVec[0] >= 28;
     if (forward) {
       if (Math.abs(start[1] - targetTip[1]) < 14) {
         const lead = Math.max(16, Math.min(34, Math.round(Math.abs(targetTip[0] - start[0]) * 0.24)));
-        const jogY = start[1] - 34;
-        return [
-          start,
-          [start[0] + sVec[0] * lead, start[1]],
-          [start[0] + sVec[0] * lead, jogY],
-          [targetTip[0] + eVec[0] * lead, jogY],
-          [targetTip[0] + eVec[0] * lead, targetTip[1]],
-          targetTip,
-        ];
+        const defaultY = start[1] - 34;
+        const jogY = waypoint ? Math.round(waypoint[1]) : defaultY;
+        return {
+          points: [
+            start,
+            [start[0] + sVec[0] * lead, start[1]],
+            [start[0] + sVec[0] * lead, jogY],
+            [targetTip[0] + eVec[0] * lead, jogY],
+            [targetTip[0] + eVec[0] * lead, targetTip[1]],
+            targetTip,
+          ],
+          bendHandle: {
+            axis: 'y',
+            pos: [Math.round((start[0] + targetTip[0]) / 2), jogY],
+            defaultCoord: defaultY,
+            range: [Math.min(start[1] - 174, jogY), Math.max(start[1] + 140, jogY)],
+          },
+        };
       }
-      const midX = Math.round((start[0] + targetTip[0]) / 2);
-      return [start, [midX, start[1]], [midX, targetTip[1]], targetTip];
+      const defaultX = Math.round((start[0] + targetTip[0]) / 2);
+      const minX = Math.min(start[0], targetTip[0]) + 16;
+      const maxX = Math.max(start[0], targetTip[0]) - 16;
+      const midX = maxX > minX && waypoint ? clamp(waypoint[0], minX, maxX) : defaultX;
+      return {
+        points: [start, [midX, start[1]], [midX, targetTip[1]], targetTip],
+        ...(maxX > minX
+          ? {
+              bendHandle: {
+                axis: 'x',
+                pos: [midX, Math.round((start[1] + targetTip[1]) / 2)],
+                defaultCoord: defaultX,
+                range: [minX, maxX],
+              },
+            }
+          : {}),
+      };
     }
 
     const p1: [number, number] = [start[0] + sVec[0] * stub, start[1]];
     const p4: [number, number] = [targetTip[0] + eVec[0] * stub, targetTip[1]];
     if (startSide === endSide) {
-      const outerX = sVec[0] > 0 ? Math.max(p1[0], p4[0]) : Math.min(p1[0], p4[0]);
-      return [start, [outerX, start[1]], [outerX, targetTip[1]], targetTip];
+      const defaultX = sVec[0] > 0 ? Math.max(p1[0], p4[0]) : Math.min(p1[0], p4[0]);
+      const outerX = waypoint
+        ? sVec[0] > 0
+          ? Math.max(defaultX - 12, Math.round(waypoint[0]))
+          : Math.min(defaultX + 12, Math.round(waypoint[0]))
+        : defaultX;
+      const range: [number, number] =
+        sVec[0] > 0
+          ? [defaultX - 12, Math.max(defaultX + 180, outerX)]
+          : [Math.min(defaultX - 180, outerX), defaultX + 12];
+      return {
+        points: [start, [outerX, start[1]], [outerX, targetTip[1]], targetTip],
+        bendHandle: {
+          axis: 'x',
+          pos: [outerX, Math.round((start[1] + targetTip[1]) / 2)],
+          defaultCoord: defaultX,
+          range,
+        },
+      };
     }
-    const midY =
+    const defaultY =
       Math.abs(start[1] - targetTip[1]) < 48
         ? Math.min(start[1], targetTip[1]) - 56
         : Math.round((start[1] + targetTip[1]) / 2);
-    return [start, p1, [p1[0], midY], [p4[0], midY], p4, targetTip];
+    const midY = waypoint ? Math.round(waypoint[1]) : defaultY;
+    return {
+      points: [start, p1, [p1[0], midY], [p4[0], midY], p4, targetTip],
+      bendHandle: {
+        axis: 'y',
+        pos: [Math.round((p1[0] + p4[0]) / 2), midY],
+        defaultCoord: defaultY,
+        range: [
+          Math.min(Math.min(start[1], targetTip[1]) - 160, midY),
+          Math.max(Math.max(start[1], targetTip[1]) + 160, midY),
+        ],
+      },
+    };
   }
 
   if (!sHoriz && !eHoriz) {
@@ -1095,31 +1179,84 @@ function buildOrthogonalWaypoints(
     if (forward) {
       if (Math.abs(start[0] - targetTip[0]) < 14) {
         const lead = Math.max(16, Math.min(34, Math.round(Math.abs(targetTip[1] - start[1]) * 0.24)));
-        const jogX = start[0] + 34;
-        return [
-          start,
-          [start[0], start[1] + sVec[1] * lead],
-          [jogX, start[1] + sVec[1] * lead],
-          [jogX, targetTip[1] + eVec[1] * lead],
-          [targetTip[0], targetTip[1] + eVec[1] * lead],
-          targetTip,
-        ];
+        const defaultX = start[0] + 34;
+        const jogX = waypoint ? Math.round(waypoint[0]) : defaultX;
+        return {
+          points: [
+            start,
+            [start[0], start[1] + sVec[1] * lead],
+            [jogX, start[1] + sVec[1] * lead],
+            [jogX, targetTip[1] + eVec[1] * lead],
+            [targetTip[0], targetTip[1] + eVec[1] * lead],
+            targetTip,
+          ],
+          bendHandle: {
+            axis: 'x',
+            pos: [jogX, Math.round((start[1] + targetTip[1]) / 2)],
+            defaultCoord: defaultX,
+            range: [Math.min(start[0] - 140, jogX), Math.max(start[0] + 174, jogX)],
+          },
+        };
       }
-      const midY = Math.round((start[1] + targetTip[1]) / 2);
-      return [start, [start[0], midY], [targetTip[0], midY], targetTip];
+      const defaultY = Math.round((start[1] + targetTip[1]) / 2);
+      const minY = Math.min(start[1], targetTip[1]) + 16;
+      const maxY = Math.max(start[1], targetTip[1]) - 16;
+      const midY = maxY > minY && waypoint ? clamp(waypoint[1], minY, maxY) : defaultY;
+      return {
+        points: [start, [start[0], midY], [targetTip[0], midY], targetTip],
+        ...(maxY > minY
+          ? {
+              bendHandle: {
+                axis: 'y',
+                pos: [Math.round((start[0] + targetTip[0]) / 2), midY],
+                defaultCoord: defaultY,
+                range: [minY, maxY],
+              },
+            }
+          : {}),
+      };
     }
 
     const p1: [number, number] = [start[0], start[1] + sVec[1] * stub];
     const p4: [number, number] = [targetTip[0], targetTip[1] + eVec[1] * stub];
     if (startSide === endSide) {
-      const outerY = sVec[1] > 0 ? Math.max(p1[1], p4[1]) : Math.min(p1[1], p4[1]);
-      return [start, [start[0], outerY], [targetTip[0], outerY], targetTip];
+      const defaultY = sVec[1] > 0 ? Math.max(p1[1], p4[1]) : Math.min(p1[1], p4[1]);
+      const outerY = waypoint
+        ? sVec[1] > 0
+          ? Math.max(defaultY - 12, Math.round(waypoint[1]))
+          : Math.min(defaultY + 12, Math.round(waypoint[1]))
+        : defaultY;
+      const range: [number, number] =
+        sVec[1] > 0
+          ? [defaultY - 12, Math.max(defaultY + 180, outerY)]
+          : [Math.min(defaultY - 180, outerY), defaultY + 12];
+      return {
+        points: [start, [start[0], outerY], [targetTip[0], outerY], targetTip],
+        bendHandle: {
+          axis: 'y',
+          pos: [Math.round((start[0] + targetTip[0]) / 2), outerY],
+          defaultCoord: defaultY,
+          range,
+        },
+      };
     }
-    const midX =
+    const defaultX =
       Math.abs(start[0] - targetTip[0]) < 48
         ? Math.max(start[0], targetTip[0]) + 64
         : Math.round((start[0] + targetTip[0]) / 2);
-    return [start, p1, [midX, p1[1]], [midX, p4[1]], p4, targetTip];
+    const midX = waypoint ? Math.round(waypoint[0]) : defaultX;
+    return {
+      points: [start, p1, [midX, p1[1]], [midX, p4[1]], p4, targetTip],
+      bendHandle: {
+        axis: 'x',
+        pos: [midX, Math.round((p1[1] + p4[1]) / 2)],
+        defaultCoord: defaultX,
+        range: [
+          Math.min(Math.min(start[0], targetTip[0]) - 160, midX),
+          Math.max(Math.max(start[0], targetTip[0]) + 160, midX),
+        ],
+      },
+    };
   }
 
   // Cross-axis ports (e.g. right -> top, bottom -> left)
@@ -1134,13 +1271,52 @@ function buildOrthogonalWaypoints(
     : (corner[1] - targetTip[1]) * eVec[1] >= 12;
 
   if (exitsForward && entersForward) {
-    return [start, corner, targetTip];
+    return { points: [start, corner, targetTip] };
   }
 
-  const p1: [number, number] = [start[0] + sVec[0] * stub, start[1] + sVec[1] * stub];
   const p4: [number, number] = [targetTip[0] + eVec[0] * stub, targetTip[1] + eVec[1] * stub];
-  const midCorner: [number, number] = sHoriz ? [p1[0], p4[1]] : [p4[0], p1[1]];
-  return [start, p1, midCorner, p4, targetTip];
+  if (sHoriz) {
+    const defaultX = start[0] + sVec[0] * stub;
+    const midX = waypoint
+      ? sVec[0] > 0
+        ? Math.max(start[0] + 12, Math.round(waypoint[0]))
+        : Math.min(start[0] - 12, Math.round(waypoint[0]))
+      : defaultX;
+    const range: [number, number] =
+      sVec[0] > 0
+        ? [start[0] + 12, Math.max(defaultX + 180, midX)]
+        : [Math.min(defaultX - 180, midX), start[0] - 12];
+    const p1: [number, number] = [midX, start[1]];
+    return {
+      points: [start, p1, [midX, p4[1]], p4, targetTip],
+      bendHandle: {
+        axis: 'x',
+        pos: [midX, Math.round((start[1] + p4[1]) / 2)],
+        defaultCoord: defaultX,
+        range,
+      },
+    };
+  }
+  const defaultY = start[1] + sVec[1] * stub;
+  const midY = waypoint
+    ? sVec[1] > 0
+      ? Math.max(start[1] + 12, Math.round(waypoint[1]))
+      : Math.min(start[1] - 12, Math.round(waypoint[1]))
+    : defaultY;
+  const range: [number, number] =
+    sVec[1] > 0
+      ? [start[1] + 12, Math.max(defaultY + 180, midY)]
+      : [Math.min(defaultY - 180, midY), start[1] - 12];
+  const p1: [number, number] = [start[0], midY];
+  return {
+    points: [start, p1, [p4[0], midY], p4, targetTip],
+    bendHandle: {
+      axis: 'y',
+      pos: [Math.round((start[0] + p4[0]) / 2), midY],
+      defaultCoord: defaultY,
+      range,
+    },
+  };
 }
 
 function buildOrthogonalPathFromPoints(
