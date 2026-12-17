@@ -105,7 +105,7 @@ import {
 } from '../core/layout';
 import { normalizeBrandAccent } from '../core/brand';
 import { normalizeBudgetMs } from '../core/insights';
-import { setShape } from '../core/appearance';
+import { fitFlowchartNode, setShape } from '../core/appearance';
 import { branchPorts } from '../core/flowBranch';
 import { FLOWCHART_MARKERS, FLOWCHART_SHAPE_LABELS, FLOWCHART_SHAPES, toggleFlowchartMarker } from '../core/diagramKind';
 import { contentOfPage, pageList } from '../core/pages';
@@ -1173,6 +1173,7 @@ function paintFlowchartNode(form: HTMLElement, node: DiagramNode): void {
     'Label',
     makeTextInput(node.title, (v) => {
       node.title = v;
+      fitFlowchartNode(node);
       renderAll(false);
     }),
   );

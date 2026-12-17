@@ -29,9 +29,24 @@ export function setAccent(nodes: DiagramNode[], tone: StreamTone): boolean {
   return changed;
 }
 
+/** Resize a flowchart node to fit its shape and title while keeping its centre. */
+export function fitFlowchartNode(node: DiagramNode): boolean {
+  const frame = flowchartNodeSize(node.shape, node.title);
+  if (node.width === frame.width && node.height === frame.height) return false;
+  node.x = Math.round(node.x + (node.width - frame.width) / 2);
+  node.y = Math.round(node.y + (node.height - frame.height) / 2);
+  node.width = frame.width;
+  node.height = frame.height;
+  return true;
+}
+
 /** The size a component has for its kind and shape; a component keeps its centre when it changes size. */
 function resize(node: DiagramNode, diagramKind?: DiagramKind): void {
-  const frame = diagramKind === 'flowchart' ? flowchartNodeSize(node.shape, node.title) : nodeShapeFrame(getNodeDimensions(node.kind), node.shape);
+  if (diagramKind === 'flowchart') {
+    fitFlowchartNode(node);
+    return;
+  }
+  const frame = nodeShapeFrame(getNodeDimensions(node.kind), node.shape);
   node.x = Math.round(node.x + (node.width - frame.width) / 2);
   node.y = Math.round(node.y + (node.height - frame.height) / 2);
   node.width = frame.width;

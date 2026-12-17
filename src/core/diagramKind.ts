@@ -86,7 +86,7 @@ function baseFlowchartNodeSize(shape: NodeShape | undefined): { width: number; h
     case 'pill':
       return { width: 156, height: 52 };
     case 'circle':
-      return { width: 68, height: 68 };
+      return { width: 84, height: 84 };
     case 'offpage':
       return { width: 84, height: 68 };
     case 'diamond':

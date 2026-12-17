@@ -145,6 +145,7 @@ import {
   createTextCard,
   nextUid,
 } from '../templates/presets';
+import { fitFlowchartNode } from '../core/appearance';
 import {
   expandStageToFit,
   getEffectiveSimulations,
@@ -410,6 +411,10 @@ export function addNodeAt(kind: NodeKind | string, rawX: number, rawY: number, t
   if (!app.snapToGrid) {
     node.x = Math.round(clampedX);
     node.y = Math.round(clampedY);
+  }
+  if (app.doc.diagramKind === 'flowchart' && fitFlowchartNode(node)) {
+    node.x = Math.max(24, node.x);
+    node.y = Math.max(32, node.y);
   }
   app.doc.nodes.push(node);
   expandStageToFit(app.doc);

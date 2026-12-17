@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultShapeFor, setAccent, setKind, setShape, shapeOptionsFor } from '../src/core/appearance.ts';
+import { defaultShapeFor, fitFlowchartNode, setAccent, setKind, setShape, shapeOptionsFor } from '../src/core/appearance.ts';
 import { FLOWCHART_SHAPES, FLOWCHART_SHAPE_LABELS, flowchartNodeSize } from '../src/core/diagramKind.ts';
 import { NODE_SHAPES, NODE_SHAPE_LABELS } from '../src/core/nodeStyle.ts';
 import { createNodeFromStencil } from '../src/templates/presets.ts';
@@ -86,5 +86,36 @@ describe('appearance changes on several components', () => {
     assert.equal(setShape([n], 'diamond', 'flowchart'), true);
     assert.equal(n.shape, 'diamond');
     assert.deepEqual({ width: n.width, height: n.height }, flowchartNodeSize('diamond'));
+  });
+
+  it('sizes directly added and converted flowchart connectors identically and re-fits on rename', () => {
+    const direct = createNodeFromStencil('flow-connector', 100, 100, 0);
+    assert.deepEqual({ width: direct.width, height: direct.height }, { width: 84, height: 84 });
+
+    for (const title of ['FIA', 'Triage', 'CLUE']) {
+      const converted = createNodeFromStencil('flow-step', 200, 200, 1);
+      converted.title = title;
+      assert.equal(setShape([converted], 'circle', 'flowchart'), true);
+      assert.deepEqual({ width: converted.width, height: converted.height }, { width: 84, height: 84 });
+
+      direct.title = title;
+      fitFlowchartNode(direct);
+      assert.deepEqual({ width: direct.width, height: direct.height }, { width: 84, height: 84 });
+    }
+
+    const cx = direct.x + direct.width / 2;
+    const cy = direct.y + direct.height / 2;
+    direct.title = 'Continue to next page';
+    assert.equal(fitFlowchartNode(direct), true);
+    assert.equal(direct.width, direct.height);
+    assert.ok(direct.width > 84);
+    assert.ok(Math.abs(direct.x + direct.width / 2 - cx) <= 1);
+    assert.ok(Math.abs(direct.y + direct.height / 2 - cy) <= 1);
+
+    direct.title = 'FIA';
+    assert.equal(fitFlowchartNode(direct), true);
+    assert.deepEqual({ width: direct.width, height: direct.height }, { width: 84, height: 84 });
+    assert.ok(Math.abs(direct.x + direct.width / 2 - cx) <= 1);
+    assert.ok(Math.abs(direct.y + direct.height / 2 - cy) <= 1);
   });
 });
