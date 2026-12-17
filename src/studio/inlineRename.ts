@@ -1,4 +1,4 @@
-import { setShape } from '../core/appearance';
+import { fitFlowchartNode, setShape } from '../core/appearance';
 import { app, mutateWithHistory } from './state';
 import { renderAll } from './render';
 import { notify } from './toast';
@@ -84,8 +84,12 @@ export function renameNodeInline(id: string): void {
       const live = app.doc.nodes.find((n) => n.id === id);
       if (!live) return;
       live.title = value;
-      // A step whose name ends in ? becomes a Decision, which then offers Yes and No.
-      if (app.doc.diagramKind === 'flowchart' && value.trim().endsWith('?')) setShape([live], 'diamond', 'flowchart');
+      if (app.doc.diagramKind === 'flowchart') {
+        // A step whose name ends in ? becomes a Decision, which then offers Yes and No.
+        if (!value.trim().endsWith('?') || !setShape([live], 'diamond', 'flowchart')) {
+          fitFlowchartNode(live);
+        }
+      }
     }, value),
   );
 }

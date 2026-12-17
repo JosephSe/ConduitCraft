@@ -186,10 +186,10 @@ flowchart TD
 
   it('keeps compact default sizes for short titles and widens long flowchart labels while preserving explicit dimensions', () => {
     assert.deepEqual(flowchartNodeSize('pill', 'Start'), { width: 156, height: 52 });
-    assert.deepEqual(flowchartNodeSize('circle', 'A'), { width: 68, height: 68 });
+    assert.deepEqual(flowchartNodeSize('circle', 'A'), { width: 84, height: 84 });
     const bigConnector = flowchartNodeSize('circle', 'Continue to next page');
     assert.equal(bigConnector.width, bigConnector.height);
-    assert.ok(bigConnector.width > 68);
+    assert.ok(bigConnector.width > 84);
     assert.deepEqual(flowchartNodeSize('offpage', 'A'), { width: 84, height: 68 });
     assert.deepEqual(flowchartNodeSize('rounded', 'Passport Printed'), { width: 196, height: 72 });
     assert.deepEqual(flowchartNodeSize('diamond', 'Passport about to be printed?'), { width: 196, height: 104 });
