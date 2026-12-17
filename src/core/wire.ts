@@ -121,7 +121,7 @@ export function isHumanNode(
 ): boolean {
   return Boolean(
     node &&
-      (node.kind === 'actor' ||
+      ((diagramKind !== 'flowchart' && node.kind === 'actor') ||
         node.shape === 'manual-input' ||
         (diagramKind === 'flowchart' && node.shape === 'trapezoid') ||
         node.markers?.includes('human')),

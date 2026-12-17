@@ -20,7 +20,6 @@ import {
   WIRE_BADGE_PAD_Y,
   WIRE_BADGE_SINGLE_HEIGHT,
   WIRE_PROTOCOL_NAMES,
-  effectiveWireSync,
   layoutWireBadge,
 } from '../core/wire';
 import { cylinderPlate, drawnShape, flowchartShapePadding, nodeShapePlate, pipePlate, queueDrawsPipe, sanitizeIconImage, storeDrawsBucket, storeDrawsCylinder } from '../core/nodeStyle';
@@ -497,7 +496,6 @@ export function renderDiagramSvg(
   const width = Math.max(1, doc.stageWidth);
   const height = Math.max(1, doc.stageHeight);
   const routed = routeDiagramEdges(doc);
-  const nodeById = new Map(doc.nodes.map((n) => [n.id, n]));
 
   const isMulti = selection?.type === 'multi';
   const selectedNodes = new Set(isMulti ? selection.ids : []);
@@ -659,15 +657,14 @@ export function renderDiagramSvg(
             : '';
         return `<g${wireOpacity}>${casing}${glow}<path${lane} d="${edge.pathD}" fill="none" stroke="${color}" stroke-width="${strokeWidth}"${roundCaps}${dash1}/>${stream2}</g>`;
       }
-      const sync = effectiveWireSync(edge, nodeById.get(edge.from), nodeById.get(edge.to), doc.diagramKind);
       const dash =
         frame && edge.animated !== false
           ? ` stroke-dasharray="8 10" stroke-dashoffset="${frame.dashOffset}"`
           : doc.style === 'blueprint' && BLUEPRINT_DASH[edge.tone]
             ? ` stroke-dasharray="${BLUEPRINT_DASH[edge.tone]}"`
-            : sync === 'async'
+            : edge.sync === 'async'
               ? ' stroke-dasharray="6 6.9"'
-              : sync === 'manual'
+              : edge.sync === 'manual'
                 ? ' stroke-dasharray="1.5 6"'
                 : '';
       const stop = `<circle${lane} cx="${edge.startPoint[0]}" cy="${edge.startPoint[1]}" r="3.6" fill="${pal.surface}" stroke="${color}" stroke-width="1.8"/>`;

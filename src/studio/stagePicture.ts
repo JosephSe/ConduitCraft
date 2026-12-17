@@ -544,7 +544,7 @@ function paintTrafficBeads(
     const length = livePath.getTotalLength();
     if (!(length > 1)) return;
 
-    const rawSync = g.dataset.sync;
+    const rawSync = g.dataset.beadMode ?? g.dataset.sync;
     const syncMode: WireSync = rawSync === 'async' || rawSync === 'manual' ? rawSync : 'sync';
     const partsDef = beadParts(syncMode);
     const positions = beadPositionsForPhase(length, {

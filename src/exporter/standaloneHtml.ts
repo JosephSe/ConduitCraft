@@ -30,7 +30,6 @@ import {
   WIRE_BADGE_PAD_Y,
   WIRE_BADGE_SINGLE_HEIGHT,
   WIRE_PROTOCOL_NAMES,
-  effectiveWireSync,
   flowScale,
 } from '../core/wire';
 import sharedCss from '../styles/shared.css?raw';
@@ -354,7 +353,6 @@ export function generateStandaloneHtml(doc: DiagramDocument, options?: Standalon
     })
     .join('\n');
 
-  const nodeById = new Map(doc.nodes.map((n) => [n.id, n]));
   const edgeLabels: string[] = [];
   const edgesMarkup = routedEdges
     .map((e) => {
@@ -414,7 +412,7 @@ export function generateStandaloneHtml(doc: DiagramDocument, options?: Standalon
       }
 
       return `
-        <g class="${edgeCls}" data-edge="${escapeHtml(e.id)}" data-tone="${escapeHtml(e.tone)}" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" data-animated="${e.animated ? 'true' : 'false'}" data-sync="${effectiveWireSync(e, nodeById.get(e.from), nodeById.get(e.to), doc.diagramKind)}" data-flow="${escapeHtml(e.flow || 'forward')}" style="--flow-scale: ${flowScale(e.latencyMs)}">
+        <g class="${edgeCls}" data-edge="${escapeHtml(e.id)}" data-tone="${escapeHtml(e.tone)}" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" data-animated="${e.animated ? 'true' : 'false'}" data-sync="${e.sync === 'async' || e.sync === 'manual' ? e.sync : 'sync'}" data-flow="${escapeHtml(e.flow || 'forward')}" style="--flow-scale: ${flowScale(e.latencyMs)}">
           <path class="conduit-casing"${lane} d="${e.pathD}"/>
           <path class="conduit-glow"${lane} d="${e.pathD}"/>
           <path class="conduit-rail"${lane} d="${e.pathD}"/>

@@ -1243,7 +1243,8 @@ function createWireGroup(edgeId: string): SVGGElement {
     g.dataset.from = edge.from;
     g.dataset.to = edge.to;
     g.dataset.animated = edge.animated ? 'true' : 'false';
-    g.dataset.sync = effectiveWireSync(edge, fromNode, toNode, app.doc.diagramKind);
+    g.dataset.sync = edge.sync === 'async' || edge.sync === 'manual' ? edge.sync : 'sync';
+    g.dataset.beadMode = effectiveWireSync(edge, fromNode, toNode, app.doc.diagramKind);
     // A slower call makes the dashes flow more slowly (and a faster one more quickly), from the latency.
     g.style.setProperty('--flow-scale', String(flowScale(edge.latencyMs)));
     // With a tag filter on, a wire stays bright when it has the tag or both of the components it joins do.

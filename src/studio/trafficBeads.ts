@@ -66,7 +66,7 @@ function build(g: SVGGElement, path: SVGPathElement): WireBeads | null {
   const length = path.getTotalLength();
   if (!(length > 1)) return null;
   const twoWay = g.dataset.flow === 'both';
-  const rawSync = g.dataset.sync;
+  const rawSync = g.dataset.beadMode ?? g.dataset.sync;
   const syncMode: WireSync = rawSync === 'async' || rawSync === 'manual' ? rawSync : 'sync';
   const partsDef = beadParts(syncMode);
   const flowScale = Number.parseFloat(g.style.getPropertyValue('--flow-scale')) || 1;
@@ -105,7 +105,7 @@ function build(g: SVGGElement, path: SVGPathElement): WireBeads | null {
   // Above the rail and the (hidden) stream, below the port dot and the label badge.
   path.after(layer);
   g.dataset.beads = 'true';
-  return { d: path.getAttribute('d') ?? '', transform, key: `${g.dataset.flow}|${g.dataset.sync}|${flowScale}`, sync: syncMode, partsDef, group: g, length, path, layer, beads };
+  return { d: path.getAttribute('d') ?? '', transform, key: `${g.dataset.flow}|${g.dataset.beadMode ?? g.dataset.sync}|${flowScale}`, sync: syncMode, partsDef, group: g, length, path, layer, beads };
 }
 
 function place(wire: WireBeads, bead: Bead): void {
@@ -155,7 +155,7 @@ function sync(root: ParentNode): void {
     seen.add(g);
     const have = wires.get(g);
     const flowScale = Number.parseFloat(g.style.getPropertyValue('--flow-scale')) || 1;
-    const key = `${g.dataset.flow}|${g.dataset.sync}|${flowScale}`;
+    const key = `${g.dataset.flow}|${g.dataset.beadMode ?? g.dataset.sync}|${flowScale}`;
     if (
       have &&
       have.path === path &&
@@ -205,7 +205,7 @@ function start(workspace: HTMLElement): void {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['d', 'transform', 'class', 'style', 'data-animated', 'data-flow', 'data-sync', 'data-traffic'],
+    attributeFilter: ['d', 'transform', 'class', 'style', 'data-animated', 'data-flow', 'data-sync', 'data-bead-mode', 'data-traffic'],
   });
   last = performance.now();
   const tick = (now: number) => {

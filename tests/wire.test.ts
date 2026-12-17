@@ -67,13 +67,15 @@ describe('wire protocol, sync and latency (F-17)', () => {
     const trapezoid = { kind: 'balancer' as const, shape: 'trapezoid' as const };
     const marked = { kind: 'service' as const, markers: ['human' as const] };
     assert.equal(isHumanNode(actor), true);
+    assert.equal(isHumanNode({ kind: 'actor', shape: 'pill' }, 'flowchart'), false);
     assert.equal(isHumanNode(manualInput, 'flowchart'), true);
     assert.equal(isHumanNode(trapezoid, 'flowchart'), true);
     assert.equal(isHumanNode(trapezoid, 'architecture'), false);
     assert.equal(isHumanNode(marked), true);
     assert.equal(isHumanNode(service), false);
 
-    assert.equal(effectiveWireSync({}, actor, service), 'manual');
+    assert.equal(effectiveWireSync({}, actor, service, 'architecture'), 'manual');
+    assert.equal(effectiveWireSync({}, { kind: 'actor', shape: 'pill' }, service, 'flowchart'), 'sync');
     assert.equal(effectiveWireSync({}, service, manualInput, 'flowchart'), 'manual');
     assert.equal(effectiveWireSync({ sync: 'async' }, actor, service), 'async');
     assert.equal(effectiveWireSync({ sync: 'manual' }, service, service), 'manual');
