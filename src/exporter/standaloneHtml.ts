@@ -237,6 +237,13 @@ export function generateStandaloneHtml(doc: DiagramDocument, options?: Standalon
     (selectedNodes.size > 1 || hasEdges || excludedEdges.size > 0);
   const related = spotlight && multiSel ? relatedNodeIds(doc, multiSel.ids) : new Set<string>();
 
+  const mapKeyRows = (doc.legend ?? []).filter((e) => e.label.trim());
+  const mapKeyMarkup = mapKeyRows.length
+    ? `<div class="map-key" id="export-map-key" aria-label="Map key"><span aria-hidden="true">Map key</span><ul>${mapKeyRows
+        .map((r) => `<li><button type="button" data-tone="${escapeHtml(r.tone)}" aria-pressed="false"><i${doc.edges.some((e) => e.tone === r.tone) && doc.edges.every((e) => e.tone !== r.tone || e.sync === 'async') ? ' class="is-dashed"' : ''} style="--t:${TONE_META[r.tone].cssVar}"></i>${escapeHtml(r.label.trim())}</button></li>`)
+        .join('')}</ul></div>`
+    : '';
+
   const presentTones = Array.from(new Set(routedEdges.map((e) => e.tone)));
   const filterPillsMarkup =
     presentTones.length > 1
@@ -303,7 +310,7 @@ export function generateStandaloneHtml(doc: DiagramDocument, options?: Standalon
         const tail = calloutTailSide(card, node, width, CALLOUT_EST_HEIGHT);
         const along = calloutTailAt(card, node, tail, width, CALLOUT_EST_HEIGHT);
         return `
-      <aside class="blueprint-spec is-callout${isSel ? ' is-selected' : ''}" data-notes-id="${escapeHtml(card.id)}" data-tone="${tone}" data-tail="${tail}" style="--bx: ${card.x}; --by: ${card.y}; --nw: ${width}; --ta: ${along}px; z-index: ${z ?? 1};" aria-label="${escapeHtml(card.title)}">
+      <aside class="blueprint-spec is-callout${isSel ? ' is-selected' : ''}" data-notes-id="${escapeHtml(card.id)}" data-accent="${escapeHtml(node.accent)}" data-tone="${tone}" data-tail="${tail}" style="--bx: ${card.x}; --by: ${card.y}; --nw: ${width}; --ta: ${along}px; z-index: ${z ?? 1};" aria-label="${escapeHtml(card.title)}">
         <div class="blueprint-spec-header"><span class="callout-icon" aria-hidden="true">${CALLOUT_ICONS[tone]}</span><span class="notes-title">${escapeHtml(card.title)}</span></div>
       </aside>`;
       }
@@ -613,6 +620,7 @@ ${colorSchemeBoot}
         </div>
       </div>
 
+      ${mapKeyMarkup}
       <div class="canvas-hud">
         <div class="hud-card"><span>Drag to pan · Wheel to zoom · Select any component to inspect</span></div>
         <div class="hud-card" role="group" aria-label="Zoom controls">
@@ -944,7 +952,17 @@ ${colorSchemeBoot}
         inspLineage.append(buildRow('Upstream Sources', up), buildRow('Downstream Consumers', down));
       }
 
+      let kTone = null;
+      const callouts = [...document.querySelectorAll('.is-callout')];
+      function syncKey(t) {
+        kTone = t || null;
+        for (const b of document.querySelectorAll('#export-map-key [data-tone]')) b.setAttribute('aria-pressed', String(b.dataset.tone === kTone));
+        for (const c of callouts) c.classList.toggle('is-dimmed', Boolean(kTone && c.dataset.accent !== kTone));
+        if (kTone) for (const b of nodeButtons) if (b.dataset.accent !== kTone) { b.classList.add('is-dimmed'); b.classList.remove('is-related'); }
+      }
+
       function selectNode(nodeId) {
+        syncKey(null);
         const data = DATA.nodes[nodeId];
         if (!data) return;
         for (const btn of nodeButtons) {
@@ -992,6 +1010,7 @@ ${colorSchemeBoot}
       }
 
       function showOverview() {
+        syncKey(null);
         for (const btn of nodeButtons) { btn.setAttribute('aria-pressed', 'false'); btn.classList.remove('is-dimmed'); }
         for (const g of conduitGroups) g.classList.remove('is-highlighted', 'is-dimmed');
         withInspectorTransition(() => {
@@ -1074,6 +1093,20 @@ ${colorSchemeBoot}
 
       for (const btn of nodeButtons) btn.addEventListener('click', () => selectNode(btn.dataset.node));
       document.getElementById('btn-reset-selection').addEventListener('click', showOverview);
+
+      document.getElementById('export-map-key')?.addEventListener('click', (e) => {
+        const t = e.target.closest?.('[data-tone]')?.dataset.tone;
+        if (!t) return;
+        if (kTone === t) { showOverview(); return; }
+        const ids = nodeButtons.filter((b) => b.dataset.accent === t).map((b) => b.dataset.node);
+        const s = new Set(ids), edgeIds = [], excludedEdgeIds = [];
+        for (const g of conduitGroups) {
+          if (g.dataset.tone === t) edgeIds.push(g.dataset.edge);
+          else if (s.has(g.dataset.from) || s.has(g.dataset.to)) excludedEdgeIds.push(g.dataset.edge);
+        }
+        applyMultiSelection({ type: 'multi', ids, edgeIds, excludedEdgeIds, notesIds: callouts.filter((c) => c.dataset.accent === t).map((c) => c.dataset.notesId) });
+        syncKey(t);
+      });
 
       for (const radio of document.querySelectorAll('input[name="flow-filter"]')) {
         radio.addEventListener('change', () => { if (radio.checked) workspace.dataset.flow = radio.value; });

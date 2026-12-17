@@ -295,12 +295,13 @@ describe('colour by and tag filter (F-26)', () => {
 });
 
 describe('SVG and PNG export legend (F-26)', () => {
-  it('draws the legend, escaped, and draws none without one', () => {
+  it('draws the inline MAP KEY, escaped, and draws none without custom legends', () => {
     const doc = docWithNode();
-    assert.doesNotMatch(renderDiagramSvg(doc), /Legend/);
+    assert.doesNotMatch(renderDiagramSvg(doc), /data-map-key="true"/);
     doc.legend = [{ tone: 'rose', label: 'PII <data>', description: 'Personal' }];
     const svg = renderDiagramSvg(doc);
-    assert.match(svg, /Legend/);
-    assert.match(svg, /PII &lt;data&gt; — Personal/);
+    assert.match(svg, /data-map-key="true"/);
+    assert.match(svg, /MAP KEY/);
+    assert.match(svg, /PII &lt;data&gt;/);
   });
 });

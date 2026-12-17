@@ -5,6 +5,7 @@ import { wireBadgeWidth } from '../core/wire';
 import { describeDiagram } from '../core/describe';
 import { renderDiagramSvg, ROUGH_FILTER } from '../exporter/diagramSvg';
 import { notesRect, type WorldRect } from './viewportFrame';
+import { mapKeySvg } from '../exporter/mapKeySvg';
 import { titleBlockFor, titleBlockSvg } from '../exporter/titleBlock';
 import { loadDiagramStyles } from './diagramStyles';
 import { app, pageInfo } from './state';
@@ -827,6 +828,7 @@ export function renderStagePictureSvg(
   <title>${escapeXmlText(app.doc.title.trim() || 'Untitled diagram')}</title>
   <desc>${escapeXmlText(describeDiagram(app.doc))}</desc>
   <foreignObject x="0" y="0" width="${outWidth}" height="${outHeight}" style="width:${outWidth}px;height:${outHeight}px;overflow:visible;">${serialized}</foreignObject>
+  ${outWidth >= 320 ? mapKeySvg(app.doc, outWidth, outHeight, currentScheme(), Boolean(frame?.titleBlock), pictureScale) : ''}
   ${frame?.titleBlock ? titleBlockSvg(titleBlockFor(app.doc, pageInfo()), outWidth, outHeight, currentScheme(), pictureScale) : ''}
 </svg>`;
 }

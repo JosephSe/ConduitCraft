@@ -13,7 +13,9 @@
     background: var(--cb);
     border: 1.5px solid var(--ct);
     filter: none;
+    transition: opacity 0.2s ease;
   }
+  .blueprint-spec.is-callout.is-dimmed { opacity: 0.25; }
   .is-callout[data-tone="warning"] { --ct: var(--cc-amber); }
   .is-callout[data-tone="time"] { --ct: var(--cc-violet); }
   .is-callout.is-selected { filter: none; outline: 2px solid var(--cc-blue); outline-offset: 2px; }

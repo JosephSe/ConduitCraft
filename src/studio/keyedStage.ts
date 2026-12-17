@@ -552,7 +552,11 @@ let flowMarkerStyles: Promise<unknown> | undefined;
 /** A callout's tail points at its component from the nearest side of the bubble. */
 function paintCalloutTail(aside: HTMLElement, card: DiagramNotesCard): void {
   const node = app.doc.nodes.find((n) => n.id === card.anchorId);
-  if (!node) return;
+  if (!node) {
+    delete aside.dataset.accent;
+    return;
+  }
+  aside.dataset.accent = effectiveTone(app.doc, node, app.colourBy);
   const w = calloutWidth(card);
   const h = aside.offsetHeight || CALLOUT_EST_HEIGHT;
   const side = calloutTailSide(card, node, w, h);
@@ -2170,6 +2174,7 @@ export function updateVisualSelectionHighlights(): void {
       (app.selection.type === 'notes' && nc.dataset.notesId === app.selection.id) ||
       (app.selection.type === 'multi' && (app.selection.notesIds ?? []).includes(nc.dataset.notesId || ''));
     nc.classList.toggle('is-selected', notesSelected);
+    nc.classList.remove('is-dimmed');
   }
 
   const selectedIds = getSelectedNodeIds();
@@ -2183,6 +2188,11 @@ export function updateVisualSelectionHighlights(): void {
   if (spotlight) {
     const selected = new Set(selectedIds);
     const related = relatedNodeIds(app.doc, selectedIds);
+    for (const nc of notesCards) {
+      if (!nc.classList.contains('is-callout')) continue;
+      const anchorId = liveNotes(nc.dataset.notesId || '')?.anchorId;
+      if (anchorId && !related.has(anchorId)) nc.classList.add('is-dimmed');
+    }
     for (const w of nodeWrappers) {
       const id = w.dataset.node || '';
       const hit = w.querySelector('.node-select-hit');

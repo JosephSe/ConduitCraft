@@ -29,6 +29,7 @@ import {
   FLOWCHART_TITLE_LINE_PX,
   wrapFlowchartTitle,
 } from '../core/flowchartText';
+import { mapKeySvg } from './mapKeySvg';
 import { titleBlockSvg, type TitleBlock } from './titleBlock';
 import { FLOWCHART_MARKER_BY_ID } from '../core/diagramKind';
 import { ICON_STROKE, flowchartMarkerShapes, nodeIconShapes } from '../ui/icons';
@@ -484,23 +485,6 @@ function nodeMarkup(
   ].join('');
 }
 
-/** The document's colour legend as a small card in the bottom-left corner (F-26). Empty without a legend. */
-function legendMarkup(doc: DiagramDocument, height: number, pal: Palette): string {
-  const entries = doc.legend ?? [];
-  if (!entries.length) return '';
-  const rowHeight = 22;
-  const boxHeight = 34 + entries.length * rowHeight;
-  const y = Math.max(8, height - boxHeight - 16);
-  const rows = entries
-    .map((entry, i) => {
-      const cy = y + 40 + i * rowHeight;
-      const text = entry.description ? `${entry.label} — ${entry.description}` : entry.label;
-      return `<circle cx="34" cy="${cy - 4}" r="5" fill="${pal.tone[entry.tone]}"/><text x="48" y="${cy}" font-family="${SANS}" font-size="12" fill="${pal.secondary}">${escapeXml(text)}</text>`;
-    })
-    .join('');
-  return `<g><rect x="16" y="${y}" width="280" height="${boxHeight}" rx="12" fill="${pal.surface}" stroke="${pal.border}"/><text x="28" y="${y + 20}" font-family="${SANS}" font-size="11" font-weight="700" fill="${pal.tone.blue}">Legend</text>${rows}</g>`;
-}
-
 export function renderDiagramSvg(
   doc: DiagramDocument,
   frame?: { dashOffset: number },
@@ -696,7 +680,8 @@ export function renderDiagramSvg(
   const nodes = stack.filter((s) => zIndex.get(s.item.id) !== undefined).map(drawn).join('');
   const wireLabels = edgeLabels.length ? `<g id="wire-labels">${edgeLabels.join('')}</g>` : '';
 
-  const legend = legendMarkup(doc, height, pal);
+  const resolvedScheme = doc.style === 'blueprint' ? 'dark' : isPrint || doc.style === 'sketch' ? 'light' : scheme;
+  const legend = mapKeySvg(doc, width, height, resolvedScheme, Boolean(block));
 
   const rough = (body: string): string => (doc.style === 'sketch' ? `<g filter="url(#cc-rough)">${body}</g>` : body);
 
@@ -713,7 +698,7 @@ export function renderDiagramSvg(
   ${nodes}`)}
   ${wireLabels}
   ${legend}
-  ${block ? titleBlockSvg(block, width, height, doc.style === 'blueprint' ? 'dark' : isPrint || doc.style === 'sketch' ? 'light' : scheme) : ''}
+  ${block ? titleBlockSvg(block, width, height, resolvedScheme) : ''}
 </svg>`;
 }
 
