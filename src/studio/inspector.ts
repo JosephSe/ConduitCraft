@@ -76,6 +76,7 @@ import type {
   SelectionTarget,
   NotesItemIcon,
   WireProtocol,
+  WireSync,
 } from '../types';
 import { WIRE_PROTOCOLS, WIRE_PROTOCOL_NAMES } from '../core/wire';
 import { NOTES_ITEM_ICONS, normalizeNotesItemIcon } from '../types';
@@ -1103,8 +1104,10 @@ const HEAD_ART = {
   doc: '<svg viewBox="0 0 38 30" fill="none" stroke-width="1.4"><rect x="5" y="3" width="28" height="24" rx="3"/><path d="M5 21h28M23 21v6"/></svg>',
 };
 
-const wireArt = (async: boolean): string =>
-  `<svg viewBox="0 0 38 30" fill="none" stroke-width="1.75" stroke-linecap="round"><path d="M3 15H35"${async ? ' stroke-dasharray="6 5"' : ''}/></svg>`;
+const wireArt = (sync: WireSync): string => {
+  const dash = sync === 'async' ? ' stroke-dasharray="6 5"' : sync === 'manual' ? ' stroke-dasharray="1.5 5"' : '';
+  return `<svg viewBox="0 0 38 30" fill="none" stroke-width="1.75" stroke-linecap="round"><path d="M3 15H35"${dash}/></svg>`;
+};
 
 /** Look, Behaviour and Notes: a tablist in a well, and one panel each. Hidden panels keep their fields in the page. */
 function makeInspectorTabs(tabs: Array<{ id: string; label: string; help: string; elements: HTMLElement[] }>): HTMLElement {
@@ -1921,7 +1924,7 @@ export function renderPropertyEditor(): void {
     btnPropDuplicate.hidden = true;
 
     header = makeCardHeader({
-      art: wireArt(edge.sync === 'async'),
+      art: wireArt(edge.sync ?? 'sync'),
       tone: TONE_CSS[edge.tone]?.[0],
       name: headerName(
         'prop-edge-label',
@@ -1951,11 +1954,15 @@ export function renderPropertyEditor(): void {
 
     const syncSelect = document.createElement('select');
     syncSelect.className = 'field';
-    syncSelect.append(makeOption('sync', 'Waits for a reply (sync)'), makeOption('async', "Doesn't wait (async, dashed)"));
-    syncSelect.value = edge.sync === 'async' ? 'async' : 'sync';
+    syncSelect.append(
+      makeOption('sync', 'Waits for a reply (sync)'),
+      makeOption('async', "Doesn't wait (async, dashed)"),
+      makeOption('manual', 'Human / manual (dotted)'),
+    );
+    syncSelect.value = edge.sync ?? 'sync';
     syncSelect.addEventListener('change', () => {
       pushHistory();
-      if (syncSelect.value === 'async') edge.sync = 'async';
+      if (syncSelect.value === 'async' || syncSelect.value === 'manual') edge.sync = syncSelect.value;
       else delete edge.sync;
       renderAll(false);
     });

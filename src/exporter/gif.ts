@@ -2,7 +2,9 @@
 
 /** Longest edge. Diagrams smaller than this export at their stage size. */
 export const GIF_MAX_EDGE = 2048;
-export const GIF_FRAME_COUNT = 8;
+export const GIF_FRAME_COUNT = 36;
+export const GIF_FRAME_DELAY_CS = 5;
+export const GIF_LOOP_DURATION_MS = GIF_FRAME_COUNT * GIF_FRAME_DELAY_CS * 10;
 export const GIF_DASH_PERIOD = 18;
 export const GIF_MAX_COLORS = 256;
 
@@ -28,6 +30,11 @@ export function gifFrameDashOffset(index: number): number {
   const step = GIF_DASH_PERIOD / GIF_FRAME_COUNT;
   const offset = Math.round(step * (index % GIF_FRAME_COUNT) * 100) / 100;
   return offset === 0 ? 0 : -offset;
+}
+
+/** Normalized phase in [0, 1) for a looping GIF frame. */
+export function gifFramePhase(index: number): number {
+  return (((index % GIF_FRAME_COUNT) + GIF_FRAME_COUNT) % GIF_FRAME_COUNT) / GIF_FRAME_COUNT;
 }
 
 export function gifFrameCount(animatedWires: number): number {

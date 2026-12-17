@@ -38,7 +38,8 @@ const lazyBudgets = [
   // Raised from 103 kB for the flowchart walk in the exported page (about 5.5 kB).
   // Raised from 109 kB for multi-line wire label capsules and flowchart typography parity in standalone HTML (about 0.9 kB).
   // Raised from 112 kB for unified component shadow tokens and data-shadows="off" export support (~0.8 kB).
-  { pattern: /^standaloneHtml-.*\.js$/, maxBytes: 114 * 1024, label: 'HTML export chunk' },
+  // Raised from 114 kB for human/manual dotted wire rail styling in viewer.css and effectiveWireSync parity (~0.2 kB).
+  { pattern: /^standaloneHtml-.*\.js$/, maxBytes: 115 * 1024, label: 'HTML export chunk' },
   // The properties panel: every form for every kind of selection. Fetched as boot paints the canvas.
   // Raised from 72 kB for the wire inspector Bend position slider (~0.4 kB).
   { pattern: /^inspector-.*\.js$/, maxBytes: 73 * 1024, label: 'properties panel chunk' },

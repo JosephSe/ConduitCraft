@@ -1516,7 +1516,16 @@ async function downloadDiagramGif(target: GifExport): Promise<void> {
   try {
     // Loaded on demand so the encoder and picture renderer stay out of the initial bundle.
     const [
-      { GIF_MAX_EDGE, encodeGifAsync, gifFrameCount, gifFrameDashOffset, gifPixelSize },
+      {
+        GIF_FRAME_DELAY_CS,
+        GIF_LOOP_DURATION_MS,
+        GIF_MAX_EDGE,
+        encodeGifAsync,
+        gifFrameCount,
+        gifFrameDashOffset,
+        gifFramePhase,
+        gifPixelSize,
+      },
       { loadPictureFonts, renderStagePictureSvg },
     ] = await Promise.all([
       import('../exporter/gif'),
@@ -1539,9 +1548,12 @@ async function downloadDiagramGif(target: GifExport): Promise<void> {
         size = gifPixelSize(crop.width, crop.height);
       }
       const frames: Uint8ClampedArray[] = [];
-      for (const step of scenario.steps) {
+      for (let stepIndex = 0; stepIndex < scenario.steps.length; stepIndex += 1) {
+        const step = scenario.steps[stepIndex];
         const svg = renderStagePictureSvg(size.width, size.height, {
           ...(crop ? { crop } : {}),
+          lens: 'traffic',
+          trafficPhase: stepIndex / Math.max(1, scenario.steps.length),
           activeNodes: step.nodes,
           tone: step.tone,
           packetLabel: step.label,
@@ -1585,18 +1597,25 @@ async function downloadDiagramGif(target: GifExport): Promise<void> {
       : wholeCrop
         ? gifPixelSize(wholeCrop.width, wholeCrop.height)
         : gifPixelSize(doc.stageWidth, doc.stageHeight);
-    // The studio dash travels 36px in 1.35s. One 18px cycle across the frames is 8 centiseconds.
-    const delayCs = 8;
+    // 36 frames at 5 centiseconds (20 fps, 1.8s seamless loop) for smooth packet flow.
+    const delayCs = GIF_FRAME_DELAY_CS;
     const frames: Uint8ClampedArray[] = [];
     for (let index = 0; index < frameCount; index += 1) {
-      const dash: StagePictureOptions | undefined =
-        frameCount === 1 ? undefined : { dashOffset: gifFrameDashOffset(index) };
-      const options: StagePictureOptions | undefined = {
+      const motion: StagePictureOptions =
+        frameCount === 1
+          ? {}
+          : {
+              dashOffset: gifFrameDashOffset(index),
+              trafficPhase: gifFramePhase(index),
+              trafficLoopMs: GIF_LOOP_DURATION_MS,
+            };
+      const options: StagePictureOptions = {
+        lens: 'traffic',
         preserveSelection: app.selection.type === 'multi',
         titleBlock: titleBlockEnabled(),
         ...(view ? { currentView: true } : {}),
         ...(wholeCrop ? { crop: wholeCrop } : {}),
-        ...dash,
+        ...motion,
       };
       const svg = renderStagePictureSvg(size.width, size.height, options);
       frames.push(await rasterizeSvg(svg, size.width, size.height));

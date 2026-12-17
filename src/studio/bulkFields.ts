@@ -133,7 +133,7 @@ export function mountBulkFields(host: HTMLElement, nodeIds: string[], edgeIds: s
   if (edgeIds.length > 0) {
     host.append(
       chooser('Wire colour', STREAM_TONE_OPTIONS.map((o) => [o.id, o.label]), (v) => setWireTone(edges(), v as StreamTone)),
-      chooser('Wire timing', [['sync', 'Synchronous'], ['async', 'Asynchronous']], (v) => setWireSync(edges(), v as WireSync)),
+      chooser('Wire timing', [['sync', 'Synchronous'], ['async', 'Asynchronous'], ['manual', 'Human / manual']], (v) => setWireSync(edges(), v as WireSync)),
     );
   }
 }

@@ -1,6 +1,8 @@
 /** A picture of the canvas as it is drawn, not a simplified redraw. */
 import type { StreamTone } from '../types';
 import { TONE_CSS } from '../shared/tones';
+import type { WireSync } from '../types';
+import { beadParts, beadPositionsForPhase, diamondPoints } from '../core/beads';
 import { wireBadgeWidth } from '../core/wire';
 import { describeDiagram } from '../core/describe';
 import { renderDiagramSvg, ROUGH_FILTER } from '../exporter/diagramSvg';
@@ -32,6 +34,12 @@ export interface StagePictureOptions {
   preserveSelection?: boolean;
   /** Add the title block strip (8.7). Exports pass `titleBlockOn()`; thumbnails leave it off. */
   titleBlock?: boolean;
+  /** Override the rendered workspace lens (e.g. 'traffic' for GIF exports). */
+  lens?: 'design' | 'traffic' | 'review';
+  /** Normalized loop phase in [0, 1) for traffic beads in exported frames. */
+  trafficPhase?: number;
+  /** Loop duration in ms used to align traffic bead speed with the GIF loop. */
+  trafficLoopMs?: number;
 }
 
 /**
@@ -41,6 +49,7 @@ export interface StagePictureOptions {
  */
 export const WL_RESOLVED_TOKENS: Record<string, string> = {
   '--cc-canvas': '#ECEFEE',
+  '--cc-canvas-run': '#E0E5E4',
   '--cc-canvas-light': '#ECEFEE',
   '--cc-canvas-dark': '#1D1F21',
   '--cc-island': 'rgba(255, 255, 255, 0.84)',
@@ -143,6 +152,7 @@ export function getResolvedWlVariables(): Record<string, string> {
   const vars: Record<string, string> = { ...WL_RESOLVED_TOKENS };
   if (isDark) {
     vars['--cc-canvas'] = vars['--cc-canvas-dark'];
+    vars['--cc-canvas-run'] = '#151617';
     vars['--cc-island'] = vars['--cc-panel-dark'];
     vars['--cc-sheet'] = vars['--cc-surface-dark'];
     vars['--cc-band-a'] = '#25282B';
@@ -514,6 +524,88 @@ function hideNotesOutside(clone: HTMLElement, crop: WorldRect): void {
   });
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** Paint deterministic traffic beads onto cloned animated wires for Traffic-lens picture/GIF frames. */
+function paintTrafficBeads(
+  clone: HTMLElement,
+  liveStage: HTMLElement,
+  phase: number,
+  loopDurationMs: number,
+): void {
+  const liveGroups = [...liveStage.querySelectorAll<SVGGElement>('.conduit-group')];
+  const cloneGroups = clone.querySelectorAll<SVGGElement>('.conduit-group');
+  cloneGroups.forEach((g, index) => {
+    if (g.dataset.animated !== 'true' || g.classList.contains('is-chaos-cut')) return;
+    const liveGroup = liveGroups[index];
+    const livePath = liveGroup?.querySelector<SVGPathElement>('.conduit-stream');
+    const clonePath = g.querySelector<SVGPathElement>('.conduit-stream');
+    if (!clonePath || !livePath?.getAttribute('d') || typeof livePath.getTotalLength !== 'function') return;
+    const length = livePath.getTotalLength();
+    if (!(length > 1)) return;
+
+    const rawSync = g.dataset.sync;
+    const syncMode: WireSync = rawSync === 'async' || rawSync === 'manual' ? rawSync : 'sync';
+    const partsDef = beadParts(syncMode);
+    const positions = beadPositionsForPhase(length, {
+      twoWay: g.dataset.flow === 'both',
+      sync: syncMode,
+      flowScale: Number.parseFloat(g.style.getPropertyValue('--flow-scale')) || 1,
+      slow: g.dataset.traffic === 'slow',
+      id: g.dataset.edgeId ?? '',
+      phase,
+      loopDurationMs,
+    });
+    const visibleBeads = positions.filter((b) => b.visible);
+    const layer = document.createElementNS(SVG_NS, 'g');
+    layer.setAttribute('class', 'cc-beads');
+    layer.setAttribute('aria-hidden', 'true');
+    const transform = clonePath.getAttribute('transform') ?? '';
+    if (transform) layer.setAttribute('transform', transform);
+
+    for (const bead of visibleBeads) {
+      const beadEl = document.createElementNS(SVG_NS, 'g');
+      beadEl.setAttribute('class', 'cc-bead');
+      for (const part of partsDef) {
+        let along: number;
+        if (part.ring) {
+          const partPos = bead.pos - part.back;
+          if (partPos < 0 || partPos > length) continue;
+          along = partPos;
+        } else {
+          if (bead.pos > length) continue;
+          along = Math.max(0, Math.min(length, bead.pos - part.back));
+        }
+        const pt = livePath.getPointAtLength(bead.reverse ? length - along : along);
+        const el = document.createElementNS(SVG_NS, part.ring ? 'polygon' : 'circle');
+        el.setAttribute(
+          'class',
+          part.ring
+            ? 'cc-bead-ring'
+            : part.halo
+              ? 'cc-bead-halo'
+              : part.core
+                ? 'cc-bead-dot cc-bead-core'
+                : 'cc-bead-dot',
+        );
+        if (part.ring) {
+          el.setAttribute('points', diamondPoints(pt.x, pt.y, part.r));
+        } else {
+          el.setAttribute('r', String(part.r));
+          el.setAttribute('cx', pt.x.toFixed(1));
+          el.setAttribute('cy', pt.y.toFixed(1));
+        }
+        if (part.opacity < 1) el.setAttribute('opacity', String(part.opacity));
+        beadEl.append(el);
+      }
+      if (beadEl.childElementCount > 0) layer.append(beadEl);
+    }
+
+    clonePath.after(layer);
+    g.dataset.beads = 'true';
+  });
+}
+
 function paintScenario(clone: HTMLElement, frame: StagePictureOptions): void {
   const activeNodes = frame.activeNodes ?? [];
   if (activeNodes.length === 0) return;
@@ -627,7 +719,7 @@ export function renderStagePictureSvg(
     const single = computed.animationName.includes('cc-capsule');
     if (single) {
       stream.style.strokeDasharray = '7 29';
-      stream.style.strokeDashoffset = frame?.dashOffset !== undefined ? `${frame.dashOffset}px` : '0px';
+      stream.style.strokeDashoffset = frame?.dashOffset !== undefined ? `${frame.dashOffset * 2}px` : '0px';
       return;
     }
     if (frame?.dashOffset !== undefined && dashed) {
@@ -649,7 +741,7 @@ export function renderStagePictureSvg(
     const single = computed.animationName.includes('cc-capsule');
     if (single) {
       stream.style.strokeDasharray = '7 29';
-      stream.style.strokeDashoffset = frame?.dashOffset !== undefined ? `${frame.dashOffset}px` : '0px';
+      stream.style.strokeDashoffset = frame?.dashOffset !== undefined ? `${frame.dashOffset * 2}px` : '0px';
       return;
     }
     if (frame?.dashOffset !== undefined && dashed) {
@@ -663,6 +755,9 @@ export function renderStagePictureSvg(
   // Strip selection, dimming, drag handles, ports, waypoint handles, and overlays cleanly
   cleanClonedStage(clone, { preserveSelection: frame?.preserveSelection ?? (app.selection.type === 'multi') });
 
+  if (frame?.lens === 'traffic') {
+    paintTrafficBeads(clone, liveStage, frame.trafficPhase ?? 0, frame.trafficLoopMs ?? 1800);
+  }
   if (frame) paintScenario(clone, frame);
   if (crop) hideNotesOutside(clone, crop);
   clone.id = 'stage-world';
@@ -737,6 +832,7 @@ export function renderStagePictureSvg(
       if (name.startsWith('data-')) root.setAttribute(name, liveWorkspace.getAttribute(name) ?? '');
     }
   }
+  if (frame?.lens) root.setAttribute('data-lens', frame.lens);
 
   const bodyStyle = typeof document !== 'undefined' && document.body && typeof getComputedStyle === 'function'
     ? getComputedStyle(document.body)
@@ -828,7 +924,7 @@ export function renderStagePictureSvg(
   <title>${escapeXmlText(app.doc.title.trim() || 'Untitled diagram')}</title>
   <desc>${escapeXmlText(describeDiagram(app.doc))}</desc>
   <foreignObject x="0" y="0" width="${outWidth}" height="${outHeight}" style="width:${outWidth}px;height:${outHeight}px;overflow:visible;">${serialized}</foreignObject>
-  ${outWidth >= 320 ? mapKeySvg(app.doc, outWidth, outHeight, currentScheme(), Boolean(frame?.titleBlock), pictureScale) : ''}
+  ${outWidth >= 320 ? mapKeySvg(app.doc, outWidth, outHeight, currentScheme(), Boolean(frame?.titleBlock), pictureScale, frame?.lens === 'traffic') : ''}
   ${frame?.titleBlock ? titleBlockSvg(titleBlockFor(app.doc, pageInfo()), outWidth, outHeight, currentScheme(), pictureScale) : ''}
 </svg>`;
 }

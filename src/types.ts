@@ -365,7 +365,7 @@ export interface LegendEntry {
 export type EdgeFlowMode = 'forward' | 'both';
 
 export type WireProtocol = 'http' | 'grpc' | 'graphql' | 'kafka' | 'amqp' | 'sql' | 'custom';
-export type WireSync = 'sync' | 'async';
+export type WireSync = 'sync' | 'async' | 'manual';
 
 export interface DiagramEdge {
   id: string;

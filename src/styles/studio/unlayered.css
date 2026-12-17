@@ -1782,6 +1782,8 @@ body:not([data-animate-wires]) .workspace[data-lens="design"] .conduit-group:not
 .cc-beads { pointer-events: none; }
 .cc-bead-dot { fill: var(--t, var(--cc-hair-2)); }
 .cc-bead-dot.cc-bead-core { fill: var(--cc-sheet); }
+.cc-bead-ring { fill: var(--cc-sheet); stroke: var(--t, var(--cc-hair-2)); stroke-width: 2; stroke-linejoin: round; }
+.cc-bead-halo { fill: var(--t, var(--cc-hair-2)); stroke: var(--t, var(--cc-hair-2)); stroke-width: 1.5; fill-opacity: 0.16; }
 @media (prefers-reduced-motion: reduce) { .workspace[data-lens="traffic"] .conduit-group:not([data-flow="both"], .is-chaos-cut) .conduit-stream { animation: none; stroke-dasharray: none; } }
 .workspace[data-lens="traffic"] .conduit-group[data-flow="both"] .conduit-stream { stroke-dasharray: 7 37; }
 .workspace[data-lens="traffic"] .conduit-stream-reverse { stroke-width: 7; stroke-dasharray: 7 37; }
