@@ -101,6 +101,7 @@ import {
   getAdjacencyLists,
   getEffectiveSimulations,
   getNodeDimensions,
+  routeDiagramEdges,
 } from '../core/layout';
 import { normalizeBrandAccent } from '../core/brand';
 import { normalizeBudgetMs } from '../core/insights';
@@ -2118,6 +2119,7 @@ export function renderPropertyEditor(): void {
         edge.route = ro.value;
         renderWiresOnly();
         updateVisualSelectionHighlights();
+        renderPropertyEditor();
       });
 
       lbl.append(radio, svg, txt);
@@ -2126,6 +2128,45 @@ export function renderPropertyEditor(): void {
 
     routeFieldset.appendChild(routeGrid);
     body.appendChild(routeFieldset);
+
+    const routedEdge = routeDiagramEdges(app.doc).find((re) => re.id === edge.id);
+    if (routedEdge?.bendHandle) {
+      const bh = routedEdge.bendHandle;
+      const horiz = bh.axis === 'x';
+      const loLbl = document.createElement('span');
+      loLbl.className = 'bend-pos-end';
+      loLbl.textContent = horiz ? 'Left' : 'Top';
+      const hiLbl = document.createElement('span');
+      hiLbl.className = 'bend-pos-end';
+      hiLbl.textContent = horiz ? 'Right' : 'Bottom';
+      const range = document.createElement('input');
+      range.type = 'range';
+      range.className = 'prop-range';
+      range.min = String(bh.range[0]);
+      range.max = String(bh.range[1]);
+      range.step = '1';
+      range.value = String(horiz ? bh.pos[0] : bh.pos[1]);
+      const startDrag = () => beginHistoryGesture();
+      const finishDrag = () => {
+        endHistoryGesture();
+        renderPropertyEditor();
+      };
+      range.addEventListener('pointerdown', startDrag);
+      range.addEventListener('focus', startDrag);
+      range.addEventListener('input', () => {
+        pushHistory();
+        const v = Number(range.value);
+        edge.waypoint = horiz ? [v, Math.round(bh.pos[1])] : [Math.round(bh.pos[0]), v];
+        renderWiresOnly();
+      });
+      range.addEventListener('change', finishDrag);
+      const field = makeField('prop-edge-bend', 'Bend position', range, { layout: 'block' });
+      const row = document.createElement('div');
+      row.className = 'bend-pos-row';
+      row.append(loLbl, range, hiLbl);
+      field.appendChild(row);
+      body.appendChild(field);
+    }
 
     // Source & Target Port Overrides
     const makePortSelect = (current: PortSide, onChange: (p: PortSide) => void) => {
@@ -2280,7 +2321,7 @@ export function renderPropertyEditor(): void {
       const btnResetWp = document.createElement('button');
       btnResetWp.type = 'button';
       btnResetWp.className = 'prop-quiet-btn';
-      btnResetWp.textContent = 'Reset waypoint';
+      btnResetWp.textContent = 'Reset bend position';
       btnResetWp.title = `Waypoint at ${edge.waypoint[0]}, ${edge.waypoint[1]}`;
       btnResetWp.addEventListener('click', () => {
         pushHistory();

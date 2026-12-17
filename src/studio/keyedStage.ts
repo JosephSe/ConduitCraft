@@ -683,7 +683,7 @@ function pruneEndpointHandles(): void {
   const sel = app.selection;
   const selectedId =
     app.workspaceMode === 'design' && sel.type === 'edge' && app.doc.edges.some((e) => e.id === sel.id) ? sel.id : null;
-  for (const handle of wireHandlesSvg.querySelectorAll<SVGCircleElement>('.conduit-endpoint-handle')) {
+  for (const handle of wireHandlesSvg.querySelectorAll<SVGElement>('.conduit-endpoint-handle, .conduit-waypoint-handle')) {
     if (handle.dataset.edgeId !== selectedId) handle.remove();
   }
 }
@@ -1093,74 +1093,118 @@ function createWireGroup(edgeId: string): SVGGElement {
     commentG.setAttribute('aria-label', `Review comment: ${edge.comment}`);
   };
 
-  let waypointHandle: SVGCircleElement | null = null;
-  const ensureWaypoint = (edge: RoutedDiagramEdge) => {
-    const selected = app.workspaceMode === 'design' && app.selection.type === 'edge' && app.selection.id === edge.id;
-    if (!selected) {
-      waypointHandle?.remove();
-      waypointHandle = null;
-      return;
-    }
-    if (!waypointHandle) {
-      const handle = document.createElementNS(SVG_NS, 'circle');
-      waypointHandle = handle;
-      handle.setAttribute('class', 'conduit-waypoint-handle');
-      handle.setAttribute('r', '5.5');
-      handle.setAttribute('aria-label', 'Drag to bend wire path, double-click to reset');
-      let wpDragging = false;
-      handle.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0) return;
-        e.stopPropagation();
-        beginHistoryGesture();
-        wpDragging = true;
-        handle.classList.add('is-dragging');
-        handle.setPointerCapture(e.pointerId);
-      });
-      handle.addEventListener('pointermove', (e) => {
-        if (!wpDragging || !handle.hasPointerCapture(e.pointerId)) return;
-        const [wx, wy] = screenToWorld(e.clientX, e.clientY);
-        const targetEdge = app.doc.edges.find((ed) => ed.id === g.dataset.edgeId);
-        if (!targetEdge) return;
-        pushHistory();
+  const bindWaypointHandle = (handle: SVGElement) => {
+    handle.setAttribute('class', 'conduit-waypoint-handle');
+    handle.dataset.edgeId = edgeId;
+    let wpDragging = false;
+    handle.addEventListener('pointerdown', (e) => {
+      if ((e as PointerEvent).button !== 0) return;
+      e.stopPropagation();
+      beginHistoryGesture();
+      wpDragging = true;
+      handle.classList.add('is-dragging');
+      handle.setPointerCapture((e as PointerEvent).pointerId);
+    });
+    handle.addEventListener('pointermove', (e) => {
+      const pe = e as PointerEvent;
+      if (!wpDragging || !handle.hasPointerCapture(pe.pointerId)) return;
+      const [wx, wy] = screenToWorld(pe.clientX, pe.clientY);
+      const targetEdge = app.doc.edges.find((ed) => ed.id === edgeId);
+      if (!targetEdge) return;
+      pushHistory();
+      const axis = handle.dataset.bendAxis;
+      const fixed = Number(handle.dataset.bendFixed);
+      const snap = (v: number) => (app.snapToGrid ? Math.round(v / 8) * 8 : Math.round(v));
+      if (axis === 'x') {
+        targetEdge.waypoint = [snap(wx - Number(handle.dataset.laneOff || 0)), Math.round(fixed)];
+      } else if (axis === 'y') {
+        targetEdge.waypoint = [Math.round(fixed), snap(wy - Number(handle.dataset.laneOff || 0))];
+      } else {
         targetEdge.waypoint = [
           app.snapToGrid ? Math.round(wx / 8) * 8 : wx,
           app.snapToGrid ? Math.round(wy / 8) * 8 : wy,
         ];
-        renderWiresOnly();
-      });
-      const stopWpDrag = (e: PointerEvent) => {
-        e.stopPropagation();
-        if (!wpDragging) return;
-        wpDragging = false;
-        handle.classList.remove('is-dragging');
-        endHistoryGesture();
-        renderPropertyEditor();
-      };
-      handle.addEventListener('pointerup', stopWpDrag);
-      handle.addEventListener('lostpointercapture', () => {
-        if (!wpDragging) return;
-        wpDragging = false;
-        handle.classList.remove('is-dragging');
-        endHistoryGesture();
-      });
-      handle.addEventListener('dblclick', (e) => {
-        e.stopPropagation();
-        const targetEdge = app.doc.edges.find((ed) => ed.id === g.dataset.edgeId);
-        if (!targetEdge?.waypoint) return;
-        pushHistory();
-        delete targetEdge.waypoint;
-        renderWiresOnly();
-        renderPropertyEditor();
-      });
-      g.appendChild(handle);
+      }
+      renderWiresOnly();
+    });
+    const stopWpDrag = (e: Event) => {
+      e.stopPropagation();
+      if (!wpDragging) return;
+      wpDragging = false;
+      handle.classList.remove('is-dragging');
+      endHistoryGesture();
+      renderPropertyEditor();
+    };
+    handle.addEventListener('pointerup', stopWpDrag);
+    handle.addEventListener('lostpointercapture', () => {
+      if (!wpDragging) return;
+      wpDragging = false;
+      handle.classList.remove('is-dragging');
+      endHistoryGesture();
+    });
+    handle.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      const targetEdge = app.doc.edges.find((ed) => ed.id === edgeId);
+      if (!targetEdge?.waypoint) return;
+      pushHistory();
+      delete targetEdge.waypoint;
+      renderWiresOnly();
+      renderPropertyEditor();
+    });
+  };
+
+  const ensureWaypoint = (edge: RoutedDiagramEdge) => {
+    const selected = app.workspaceMode === 'design' && app.selection.type === 'edge' && app.selection.id === edge.id;
+    let overlayHandle =
+      Array.from(wireHandlesSvg.querySelectorAll<SVGElement>('.conduit-waypoint-handle')).find(
+        (h) => h.dataset.edgeId === edge.id,
+      ) ?? null;
+    let inlineHandle = g.querySelector<SVGElement>('.conduit-waypoint-handle');
+    if (!selected) {
+      overlayHandle?.remove();
+      inlineHandle?.remove();
+      return;
     }
-    // Without a bend point the handle sits on the label, or where the label was before it was dragged away.
-    const wpPos = edge.waypoint ?? (edge.labelOffset ? edge.labelAnchor : edge.badgePos) ?? [
-      Math.round((edge.startPoint[0] + edge.endPoint[0]) / 2),
-      Math.round((edge.startPoint[1] + edge.endPoint[1]) / 2),
-    ];
-    waypointHandle.setAttribute('cx', String(wpPos[0]));
-    waypointHandle.setAttribute('cy', String(wpPos[1]));
+    const bh = edge.bendHandle;
+    if (bh) {
+      inlineHandle?.remove();
+      if (!overlayHandle) {
+        overlayHandle = document.createElementNS(SVG_NS, 'rect');
+        bindWaypointHandle(overlayHandle);
+        wireHandlesSvg.appendChild(overlayHandle);
+      }
+      const laneX = edge.laneOffset?.[0] ?? 0;
+      const laneY = edge.laneOffset?.[1] ?? 0;
+      overlayHandle.dataset.bendAxis = bh.axis;
+      overlayHandle.dataset.bendFixed = String(bh.axis === 'x' ? bh.pos[1] : bh.pos[0]);
+      overlayHandle.dataset.laneOff = String(bh.axis === 'x' ? laneX : laneY);
+      const horiz = bh.axis === 'y';
+      overlayHandle.setAttribute('x', horiz ? '-14' : '-4');
+      overlayHandle.setAttribute('y', horiz ? '-4' : '-14');
+      overlayHandle.setAttribute('width', horiz ? '28' : '8');
+      overlayHandle.setAttribute('height', horiz ? '8' : '28');
+      overlayHandle.setAttribute('rx', '4');
+      overlayHandle.setAttribute('transform', `translate(${bh.pos[0] + laneX}, ${bh.pos[1] + laneY})`);
+      overlayHandle.setAttribute(
+        'aria-label',
+        horiz ? 'Drag up or down to move bend, double-click to reset' : 'Drag left or right to move bend, double-click to reset',
+      );
+    } else {
+      overlayHandle?.remove();
+      if (!inlineHandle) {
+        inlineHandle = document.createElementNS(SVG_NS, 'circle');
+        bindWaypointHandle(inlineHandle);
+        g.appendChild(inlineHandle);
+      }
+      inlineHandle.setAttribute('r', '5.5');
+      inlineHandle.setAttribute('aria-label', 'Drag to bend wire path, double-click to reset');
+      const wpPos = edge.waypoint ?? (edge.labelOffset ? edge.labelAnchor : edge.badgePos) ?? [
+        Math.round((edge.startPoint[0] + edge.endPoint[0]) / 2),
+        Math.round((edge.startPoint[1] + edge.endPoint[1]) / 2),
+      ];
+      inlineHandle.setAttribute('cx', String(wpPos[0]));
+      inlineHandle.setAttribute('cy', String(wpPos[1]));
+    }
   };
 
   const ensureEndpoints = (edge: RoutedDiagramEdge) => {

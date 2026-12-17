@@ -710,5 +710,24 @@
     font-weight: 500;
     color: var(--cc-ink);
   }
+
+  .bend-pos-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .bend-pos-end {
+    font-size: 0.6875rem;
+    color: var(--cc-ink-3);
+    white-space: nowrap;
+  }
+
+  .prop-range {
+    flex: 1 1 auto;
+    min-width: 0;
+    accent-color: var(--cc-accent);
+    cursor: pointer;
+  }
 }
 

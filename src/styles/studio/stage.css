@@ -635,11 +635,23 @@
     transition: r 0.15s ease, fill 0.15s ease;
   }
 
+  .conduit-waypoint-handle[data-bend-axis='x'] {
+    cursor: ew-resize;
+  }
+
+  .conduit-waypoint-handle[data-bend-axis='y'] {
+    cursor: ns-resize;
+  }
+
   .conduit-waypoint-handle:hover,
   .conduit-waypoint-handle.is-dragging {
     fill: var(--cc-blue);
-    r: 7;
     cursor: grabbing;
+  }
+
+  circle.conduit-waypoint-handle:hover,
+  circle.conduit-waypoint-handle.is-dragging {
+    r: 7;
   }
 
   /* Grab handles on the two ends of the selected wire; solid so they read differently from the midpoint bend handle. */
