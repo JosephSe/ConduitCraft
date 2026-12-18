@@ -1,5 +1,5 @@
 /** Wire protocol, sync mode and latency (F-17): what they mean on the canvas and how they are read from a file. */
-import type { DiagramEdge, WireProtocol, WireSync } from '../types';
+import type { DiagramEdge, DiagramKind, DiagramNode, WireProtocol, WireSync } from '../types';
 
 export const WIRE_PROTOCOLS: readonly WireProtocol[] = ['http', 'grpc', 'graphql', 'kafka', 'amqp', 'sql', 'custom'];
 
@@ -115,6 +115,29 @@ export function isAsyncWire(edge: Pick<DiagramEdge, 'sync'>): boolean {
   return edge.sync === 'async';
 }
 
+export function isHumanNode(
+  node: Pick<DiagramNode, 'kind' | 'shape' | 'markers'> | undefined,
+  diagramKind?: DiagramKind,
+): boolean {
+  return Boolean(
+    node &&
+      ((diagramKind !== 'flowchart' && node.kind === 'actor') ||
+        node.shape === 'manual-input' ||
+        (diagramKind === 'flowchart' && node.shape === 'trapezoid') ||
+        node.markers?.includes('human')),
+  );
+}
+
+export function effectiveWireSync(
+  edge: Pick<DiagramEdge, 'sync'>,
+  fromNode?: Pick<DiagramNode, 'kind' | 'shape' | 'markers'>,
+  toNode?: Pick<DiagramNode, 'kind' | 'shape' | 'markers'>,
+  diagramKind?: DiagramKind,
+): WireSync {
+  if (edge.sync === 'async' || edge.sync === 'manual') return edge.sync;
+  return isHumanNode(fromNode, diagramKind) || isHumanNode(toNode, diagramKind) ? 'manual' : 'sync';
+}
+
 /**
  * Reads the F-17 fields from untrusted input. Unknown protocols and bad numbers are dropped, and defaults
  * (synchronous, no latency) are left absent so a plain wire stays plain in the saved file.
@@ -124,7 +147,7 @@ export function normalizeWireFields(raw: Record<string, unknown>): Partial<Pick<
   if (typeof raw.protocol === 'string' && (WIRE_PROTOCOLS as readonly string[]).includes(raw.protocol)) {
     out.protocol = raw.protocol as WireProtocol;
   }
-  if (raw.sync === 'async') out.sync = 'async' satisfies WireSync;
+  if (raw.sync === 'async' || raw.sync === 'manual') out.sync = raw.sync;
   if (typeof raw.latencyMs === 'number' && Number.isFinite(raw.latencyMs) && raw.latencyMs >= 0) {
     out.latencyMs = Math.round(raw.latencyMs);
   }

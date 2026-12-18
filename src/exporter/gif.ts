@@ -2,7 +2,9 @@
 
 /** Longest edge. Diagrams smaller than this export at their stage size. */
 export const GIF_MAX_EDGE = 2048;
-export const GIF_FRAME_COUNT = 8;
+export const GIF_FRAME_COUNT = 36;
+export const GIF_FRAME_DELAY_CS = 5;
+export const GIF_LOOP_DURATION_MS = GIF_FRAME_COUNT * GIF_FRAME_DELAY_CS * 10;
 export const GIF_DASH_PERIOD = 18;
 export const GIF_MAX_COLORS = 256;
 
@@ -28,6 +30,11 @@ export function gifFrameDashOffset(index: number): number {
   const step = GIF_DASH_PERIOD / GIF_FRAME_COUNT;
   const offset = Math.round(step * (index % GIF_FRAME_COUNT) * 100) / 100;
   return offset === 0 ? 0 : -offset;
+}
+
+/** Normalized phase in [0, 1) for a looping GIF frame. */
+export function gifFramePhase(index: number): number {
+  return (((index % GIF_FRAME_COUNT) + GIF_FRAME_COUNT) % GIF_FRAME_COUNT) / GIF_FRAME_COUNT;
 }
 
 export function gifFrameCount(animatedWires: number): number {
@@ -170,74 +177,53 @@ function lookupKey(r: number, g: number, b: number): number {
   return ((r >> 2) << 12) | ((g >> 2) << 6) | (b >> 2);
 }
 
+function indexPixel(
+  frame: Uint8ClampedArray,
+  pixel: number,
+  width: number,
+  lut: Uint8Array,
+  palette: Array<[number, number, number]>,
+  limit: number,
+): number {
+  const i = pixel * 4;
+  const r = frame[i];
+  const g = frame[i + 1];
+  const b = frame[i + 2];
+  let index = lut[lookupKey(r, g, b)];
+  if (colorDistance(r, g, b, palette[index]) > limit) {
+    const x = pixel % width;
+    const y = (pixel - x) / width;
+    const jitter = ((BAYER_8[(y & 7) * 8 + (x & 7)] + 0.5) / 64 - 0.5) * DITHER_LIMIT * 2;
+    index = lut[lookupKey(
+      clampByte(Math.round(r + jitter)),
+      clampByte(Math.round(g + jitter)),
+      clampByte(Math.round(b + jitter)),
+    )];
+  }
+  return index;
+}
+
 function indexFrame(
   frame: Uint8ClampedArray,
   width: number,
   lut: Uint8Array,
   palette: Array<[number, number, number]>,
 ): Uint8Array {
-  const indexed = new Uint8Array(frame.length / 4);
+  const pixelCount = frame.length / 4;
+  const indexed = new Uint8Array(pixelCount);
   const limit = DITHER_LIMIT * DITHER_LIMIT;
-  for (let pixel = 0, i = 0; i < frame.length; i += 4, pixel += 1) {
-    const r = frame[i];
-    const g = frame[i + 1];
-    const b = frame[i + 2];
-    let index = lut[lookupKey(r, g, b)];
-    if (colorDistance(r, g, b, palette[index]) > limit) {
-      const x = pixel % width;
-      const y = (pixel - x) / width;
-      const jitter = ((BAYER_8[(y & 7) * 8 + (x & 7)] + 0.5) / 64 - 0.5) * DITHER_LIMIT * 2;
-      index = lut[lookupKey(
-        clampByte(Math.round(r + jitter)),
-        clampByte(Math.round(g + jitter)),
-        clampByte(Math.round(b + jitter)),
-      )];
-    }
-    indexed[pixel] = index;
+  for (let pixel = 0; pixel < pixelCount; pixel += 1) {
+    indexed[pixel] = indexPixel(frame, pixel, width, lut, palette, limit);
   }
   return indexed;
 }
 
-function diffRect(
-  prev: Uint8Array,
-  next: Uint8Array,
-  width: number,
-  height: number,
-): { x: number; y: number; width: number; height: number } | null {
-  let minX = width;
-  let minY = height;
-  let maxX = -1;
-  let maxY = -1;
-  for (let y = 0; y < height; y += 1) {
-    const row = y * width;
-    for (let x = 0; x < width; x += 1) {
-      if (prev[row + x] === next[row + x]) continue;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
+function asUint32(frame: Uint8ClampedArray, pixelCount: number): Uint32Array {
+  if (frame.byteOffset % 4 === 0) {
+    return new Uint32Array(frame.buffer, frame.byteOffset, pixelCount);
   }
-  if (maxX < 0) return null;
-  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
-}
-
-function cropChanged(
-  prev: Uint8Array,
-  next: Uint8Array,
-  width: number,
-  rect: { x: number; y: number; width: number; height: number },
-  transparent: number,
-): Uint8Array {
-  const cropped = new Uint8Array(rect.width * rect.height);
-  let target = 0;
-  for (let y = 0; y < rect.height; y += 1) {
-    let source = (rect.y + y) * width + rect.x;
-    for (let x = 0; x < rect.width; x += 1, source += 1, target += 1) {
-      cropped[target] = prev[source] === next[source] ? transparent : next[source];
-    }
-  }
-  return cropped;
+  const copy = new Uint8ClampedArray(frame);
+  return new Uint32Array(copy.buffer, 0, pixelCount);
 }
 
 function lzwEncode(indices: Uint8Array, minCodeSize: number): number[] {
@@ -358,7 +344,8 @@ export function encodeGif(options: {
   out.push(3, 1, 0, 0, 0);
 
   const delay = Math.max(1, Math.min(65535, Math.round(options.delayCs)));
-  const indexed = options.frames.map((frame) => indexFrame(frame, width, lut, palette));
+  const limit = DITHER_LIMIT * DITHER_LIMIT;
+  const current = indexFrame(options.frames[0], width, lut, palette);
   const writeImage = (
     pixels: Uint8Array,
     left: number,
@@ -383,21 +370,58 @@ export function encodeGif(options: {
     subBlocks(out, lzwEncode(pixels, minCodeSize));
   };
 
-  writeImage(indexed[0], 0, 0, width, height, null);
-  for (let frame = 1; frame < indexed.length; frame += 1) {
-    const rect = diffRect(indexed[frame - 1], indexed[frame], width, height);
-    if (!rect) {
+  writeImage(current, 0, 0, width, height, null);
+  let prev32 = asUint32(options.frames[0], firstPixels);
+  for (let frame = 1; frame < options.frames.length; frame += 1) {
+    const next = options.frames[frame];
+    const next32 = asUint32(next, firstPixels);
+    let minX = width;
+    let minY = height;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < height; y += 1) {
+      const row = y * width;
+      for (let x = 0; x < width; x += 1) {
+        if (prev32[row + x] === next32[row + x]) continue;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+    if (maxX < 0) {
       writeImage(Uint8Array.of(transparent), 0, 0, 1, 1, transparent);
+      prev32 = next32;
       continue;
     }
-    writeImage(
-      cropChanged(indexed[frame - 1], indexed[frame], width, rect, transparent),
-      rect.x,
-      rect.y,
-      rect.width,
-      rect.height,
-      transparent,
-    );
+    const rectW = maxX - minX + 1;
+    const rectH = maxY - minY + 1;
+    const cropped = new Uint8Array(rectW * rectH);
+    let anyChanged = false;
+    let target = 0;
+    for (let y = 0; y < rectH; y += 1) {
+      let source = (minY + y) * width + minX;
+      for (let x = 0; x < rectW; x += 1, source += 1, target += 1) {
+        if (prev32[source] === next32[source]) {
+          cropped[target] = transparent;
+          continue;
+        }
+        const idx = indexPixel(next, source, width, lut, palette, limit);
+        if (idx === current[source]) {
+          cropped[target] = transparent;
+        } else {
+          current[source] = idx;
+          cropped[target] = idx;
+          anyChanged = true;
+        }
+      }
+    }
+    if (!anyChanged) {
+      writeImage(Uint8Array.of(transparent), 0, 0, 1, 1, transparent);
+    } else {
+      writeImage(cropped, minX, minY, rectW, rectH, transparent);
+    }
+    prev32 = next32;
   }
   out.push(0x3b);
   return Uint8Array.from(out);

@@ -78,6 +78,9 @@
 .conduit-group[data-sync="async"] .conduit-rail {
   stroke-dasharray: calc(6px * var(--k, 1)) calc(6.9px * var(--k, 1));
 }
+.conduit-group[data-sync="manual"] .conduit-rail {
+  stroke-dasharray: calc(1.5px * var(--k, 1)) calc(6px * var(--k, 1));
+}
 
 .conduit-group:focus-visible .conduit-rail {
   stroke: var(--t, var(--cc-blue));

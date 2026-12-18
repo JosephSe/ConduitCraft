@@ -1,6 +1,8 @@
 /** A picture of the canvas as it is drawn, not a simplified redraw. */
 import type { StreamTone } from '../types';
 import { TONE_CSS } from '../shared/tones';
+import type { WireSync } from '../types';
+import { beadParts, beadPositionsForPhase, diamondPoints } from '../core/beads';
 import { wireBadgeWidth } from '../core/wire';
 import { describeDiagram } from '../core/describe';
 import { renderDiagramSvg, ROUGH_FILTER } from '../exporter/diagramSvg';
@@ -32,6 +34,14 @@ export interface StagePictureOptions {
   preserveSelection?: boolean;
   /** Add the title block strip (8.7). Exports pass `titleBlockOn()`; thumbnails leave it off. */
   titleBlock?: boolean;
+  /** Override the rendered workspace lens (e.g. 'traffic' for GIF exports). */
+  lens?: 'design' | 'traffic' | 'review';
+  /** Normalized loop phase in [0, 1) for traffic beads in exported frames. */
+  trafficPhase?: number;
+  /** Loop duration in ms used to align traffic bead speed with the GIF loop. */
+  trafficLoopMs?: number;
+  /** Hide CSS stream capsules via data-beads without embedding SVG bead elements (for fast Canvas2D compositing). */
+  omitTrafficBeads?: boolean;
 }
 
 /**
@@ -41,6 +51,7 @@ export interface StagePictureOptions {
  */
 export const WL_RESOLVED_TOKENS: Record<string, string> = {
   '--cc-canvas': '#ECEFEE',
+  '--cc-canvas-run': '#E0E5E4',
   '--cc-canvas-light': '#ECEFEE',
   '--cc-canvas-dark': '#1D1F21',
   '--cc-island': 'rgba(255, 255, 255, 0.84)',
@@ -143,6 +154,7 @@ export function getResolvedWlVariables(): Record<string, string> {
   const vars: Record<string, string> = { ...WL_RESOLVED_TOKENS };
   if (isDark) {
     vars['--cc-canvas'] = vars['--cc-canvas-dark'];
+    vars['--cc-canvas-run'] = '#151617';
     vars['--cc-island'] = vars['--cc-panel-dark'];
     vars['--cc-sheet'] = vars['--cc-surface-dark'];
     vars['--cc-band-a'] = '#25282B';
@@ -514,6 +526,96 @@ function hideNotesOutside(clone: HTMLElement, crop: WorldRect): void {
   });
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** Paint deterministic traffic beads onto cloned animated wires for Traffic-lens picture/GIF frames. */
+function paintTrafficBeads(
+  clone: HTMLElement,
+  liveStage: HTMLElement,
+  phase: number,
+  loopDurationMs: number,
+  omitBeads = false,
+): void {
+  const liveGroups = [...liveStage.querySelectorAll<SVGGElement>('.conduit-group')];
+  const cloneGroups = clone.querySelectorAll<SVGGElement>('.conduit-group');
+  cloneGroups.forEach((g, index) => {
+    if (g.dataset.animated !== 'true' || g.classList.contains('is-chaos-cut')) return;
+    if (omitBeads) {
+      g.dataset.beads = 'true';
+      return;
+    }
+    const liveGroup = liveGroups[index];
+    const livePath = liveGroup?.querySelector<SVGPathElement>('.conduit-stream');
+    const clonePath = g.querySelector<SVGPathElement>('.conduit-stream');
+    if (!clonePath || !livePath?.getAttribute('d') || typeof livePath.getTotalLength !== 'function') return;
+    const length = livePath.getTotalLength();
+    if (!(length > 1)) return;
+
+    const rawSync = g.dataset.beadMode ?? g.dataset.sync;
+    const syncMode: WireSync = rawSync === 'async' || rawSync === 'manual' ? rawSync : 'sync';
+    const partsDef = beadParts(syncMode);
+    const positions = beadPositionsForPhase(length, {
+      twoWay: g.dataset.flow === 'both',
+      sync: syncMode,
+      flowScale: Number.parseFloat(g.style.getPropertyValue('--flow-scale')) || 1,
+      slow: g.dataset.traffic === 'slow',
+      id: g.dataset.edgeId ?? '',
+      phase,
+      loopDurationMs,
+    });
+    const visibleBeads = positions.filter((b) => b.visible);
+    const layer = document.createElementNS(SVG_NS, 'g');
+    layer.setAttribute('class', 'cc-beads');
+    layer.setAttribute('aria-hidden', 'true');
+    const transform = clonePath.getAttribute('transform') ?? '';
+    if (transform) layer.setAttribute('transform', transform);
+
+    for (const bead of visibleBeads) {
+      const beadOpacity = bead.opacity ?? 1;
+      if (beadOpacity <= 0.01) continue;
+      const beadEl = document.createElementNS(SVG_NS, 'g');
+      beadEl.setAttribute('class', 'cc-bead');
+      for (const part of partsDef) {
+        let along: number;
+        if (part.ring) {
+          const partPos = bead.pos - part.back;
+          if (partPos < 0 || partPos > length) continue;
+          along = partPos;
+        } else {
+          if (bead.pos > length) continue;
+          along = Math.max(0, Math.min(length, bead.pos - part.back));
+        }
+        const pt = livePath.getPointAtLength(bead.reverse ? length - along : along);
+        const el = document.createElementNS(SVG_NS, part.ring ? 'polygon' : 'circle');
+        el.setAttribute(
+          'class',
+          part.ring
+            ? 'cc-bead-ring'
+            : part.halo
+              ? 'cc-bead-halo'
+              : part.core
+                ? 'cc-bead-dot cc-bead-core'
+                : 'cc-bead-dot',
+        );
+        if (part.ring) {
+          el.setAttribute('points', diamondPoints(pt.x, pt.y, part.r));
+        } else {
+          el.setAttribute('r', String(part.r));
+          el.setAttribute('cx', pt.x.toFixed(1));
+          el.setAttribute('cy', pt.y.toFixed(1));
+        }
+        const finalOpacity = part.opacity * beadOpacity;
+        if (finalOpacity < 0.999) el.setAttribute('opacity', finalOpacity.toFixed(2));
+        beadEl.append(el);
+      }
+      if (beadEl.childElementCount > 0) layer.append(beadEl);
+    }
+
+    clonePath.after(layer);
+    g.dataset.beads = 'true';
+  });
+}
+
 function paintScenario(clone: HTMLElement, frame: StagePictureOptions): void {
   const activeNodes = frame.activeNodes ?? [];
   if (activeNodes.length === 0) return;
@@ -627,7 +729,7 @@ export function renderStagePictureSvg(
     const single = computed.animationName.includes('cc-capsule');
     if (single) {
       stream.style.strokeDasharray = '7 29';
-      stream.style.strokeDashoffset = frame?.dashOffset !== undefined ? `${frame.dashOffset}px` : '0px';
+      stream.style.strokeDashoffset = frame?.dashOffset !== undefined ? `${frame.dashOffset * 2}px` : '0px';
       return;
     }
     if (frame?.dashOffset !== undefined && dashed) {
@@ -649,7 +751,7 @@ export function renderStagePictureSvg(
     const single = computed.animationName.includes('cc-capsule');
     if (single) {
       stream.style.strokeDasharray = '7 29';
-      stream.style.strokeDashoffset = frame?.dashOffset !== undefined ? `${frame.dashOffset}px` : '0px';
+      stream.style.strokeDashoffset = frame?.dashOffset !== undefined ? `${frame.dashOffset * 2}px` : '0px';
       return;
     }
     if (frame?.dashOffset !== undefined && dashed) {
@@ -663,6 +765,9 @@ export function renderStagePictureSvg(
   // Strip selection, dimming, drag handles, ports, waypoint handles, and overlays cleanly
   cleanClonedStage(clone, { preserveSelection: frame?.preserveSelection ?? (app.selection.type === 'multi') });
 
+  if (frame?.lens === 'traffic') {
+    paintTrafficBeads(clone, liveStage, frame.trafficPhase ?? 0, frame.trafficLoopMs ?? 1800, Boolean(frame.omitTrafficBeads));
+  }
   if (frame) paintScenario(clone, frame);
   if (crop) hideNotesOutside(clone, crop);
   clone.id = 'stage-world';
@@ -737,6 +842,7 @@ export function renderStagePictureSvg(
       if (name.startsWith('data-')) root.setAttribute(name, liveWorkspace.getAttribute(name) ?? '');
     }
   }
+  if (frame?.lens) root.setAttribute('data-lens', frame.lens);
 
   const bodyStyle = typeof document !== 'undefined' && document.body && typeof getComputedStyle === 'function'
     ? getComputedStyle(document.body)
@@ -828,7 +934,245 @@ export function renderStagePictureSvg(
   <title>${escapeXmlText(app.doc.title.trim() || 'Untitled diagram')}</title>
   <desc>${escapeXmlText(describeDiagram(app.doc))}</desc>
   <foreignObject x="0" y="0" width="${outWidth}" height="${outHeight}" style="width:${outWidth}px;height:${outHeight}px;overflow:visible;">${serialized}</foreignObject>
-  ${outWidth >= 320 ? mapKeySvg(app.doc, outWidth, outHeight, currentScheme(), Boolean(frame?.titleBlock), pictureScale) : ''}
+  ${outWidth >= 320 ? mapKeySvg(app.doc, outWidth, outHeight, currentScheme(), Boolean(frame?.titleBlock), pictureScale, frame?.lens === 'traffic') : ''}
   ${frame?.titleBlock ? titleBlockSvg(titleBlockFor(app.doc, pageInfo()), outWidth, outHeight, currentScheme(), pictureScale) : ''}
 </svg>`;
+}
+
+interface StageTransform {
+  scale: number;
+  dx: number;
+  dy: number;
+  pictureScale: number;
+}
+
+function computeStageTransform(
+  outWidth: number,
+  outHeight: number,
+  options?: StagePictureOptions,
+): StageTransform {
+  const liveViewport = viewport ?? (typeof document !== 'undefined' ? (document.getElementById('viewport') as HTMLElement) : null);
+  const stageWidth = Math.max(1, Math.round(app.doc.stageWidth));
+  const stageHeight = Math.max(1, Math.round(app.doc.stageHeight));
+  const currentView = Boolean(options?.currentView) && Boolean(liveViewport && liveViewport.clientWidth > 0 && liveViewport.clientHeight > 0);
+  const crop = !currentView && options?.crop && options.crop.width >= 1 && options.crop.height >= 1 ? options.crop : null;
+  const frameWidth = currentView && liveViewport
+    ? Math.max(1, Math.round(liveViewport.clientWidth))
+    : crop
+      ? Math.round(crop.width)
+      : stageWidth;
+  const frameHeight = currentView && liveViewport
+    ? Math.max(1, Math.round(liveViewport.clientHeight))
+    : crop
+      ? Math.round(crop.height)
+      : stageHeight;
+
+  if (currentView) {
+    const scale = app.scale || 1;
+    const panX = app.panX || 0;
+    const panY = app.panY || 0;
+    const viewFitScale = Math.min(outWidth / frameWidth, outHeight / frameHeight);
+    return {
+      scale: scale * viewFitScale,
+      dx: panX * viewFitScale,
+      dy: panY * viewFitScale,
+      pictureScale: viewFitScale,
+    };
+  }
+  if (crop) {
+    const cropScale = Math.min(outWidth / crop.width, outHeight / crop.height);
+    return {
+      scale: cropScale,
+      dx: -crop.x * cropScale,
+      dy: -crop.y * cropScale,
+      pictureScale: cropScale,
+    };
+  }
+  const fitScale = Math.min(outWidth / stageWidth, outHeight / stageHeight);
+  return {
+    scale: fitScale,
+    dx: 0,
+    dy: 0,
+    pictureScale: fitScale,
+  };
+}
+
+function loadSvgImage(svg: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('svg'));
+    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  });
+}
+
+function parseLaneOffset(transform: string | null): [number, number] {
+  if (!transform) return [0, 0];
+  const m = transform.match(/translate\(\s*([-\d.]+)(?:[\s,]+([-\d.]+))?\s*\)/);
+  if (!m) return [0, 0];
+  const lx = Number.parseFloat(m[1]) || 0;
+  const ly = Number.parseFloat(m[2] ?? '0') || 0;
+  return [lx, ly];
+}
+
+/**
+ * Rasterize the static Traffic diagram SVG once and composite animated bead frames on Canvas2D.
+ * Eliminates 36× DOM cloning and SVG decoding overhead while preserving exact Traffic bead rendering.
+ */
+export async function renderTrafficGifFrames(
+  outWidth: number,
+  outHeight: number,
+  baseOptions: StagePictureOptions,
+  frameCount: number,
+  loopDurationMs: number,
+  phaseForFrame: (index: number) => number,
+): Promise<Uint8ClampedArray[]> {
+  const baseSvg = renderStagePictureSvg(outWidth, outHeight, {
+    ...baseOptions,
+    lens: 'traffic',
+    omitTrafficBeads: true,
+  });
+  const baseImg = await loadSvgImage(baseSvg);
+  const tx = computeStageTransform(outWidth, outHeight, baseOptions);
+  const resolvedVars = getResolvedWlVariables();
+  const sheetColor = resolvedVars['--cc-sheet'] || '#FFFFFF';
+
+  const liveStage = stageWorld ?? (typeof document !== 'undefined' ? (document.getElementById('stage-world') as HTMLElement) : null);
+  interface CollectedWire {
+    path: SVGPathElement;
+    length: number;
+    lx: number;
+    ly: number;
+    twoWay: boolean;
+    syncMode: WireSync;
+    partsDef: ReturnType<typeof beadParts>;
+    flowScale: number;
+    slow: boolean;
+    id: string;
+    color: string;
+  }
+  const wires: CollectedWire[] = [];
+  if (liveStage) {
+    for (const g of liveStage.querySelectorAll<SVGGElement>('.conduit-group')) {
+      if (g.dataset.animated !== 'true' || g.classList.contains('is-chaos-cut')) continue;
+      const path = g.querySelector<SVGPathElement>('.conduit-stream');
+      if (!path?.getAttribute('d') || typeof path.getTotalLength !== 'function') continue;
+      const length = path.getTotalLength();
+      if (!(length > 1)) continue;
+      const [lx, ly] = parseLaneOffset(path.getAttribute('transform'));
+      const rawSync = g.dataset.beadMode ?? g.dataset.sync;
+      const syncMode: WireSync = rawSync === 'async' || rawSync === 'manual' ? rawSync : 'sync';
+      const tone = g.dataset.tone || 'blue';
+      const rawT = typeof getComputedStyle === 'function' ? getComputedStyle(g).getPropertyValue('--t').trim() : '';
+      const resolvedT = rawT ? resolveCssVariables(rawT, resolvedVars) : '';
+      const color =
+        (resolvedT && !resolvedT.startsWith('var(') ? resolvedT : '') ||
+        resolvedVars[`--cc-${tone}`] ||
+        resolvedVars['--cc-hair-2'] ||
+        '#1d4ed8';
+      wires.push({
+        path,
+        length,
+        lx,
+        ly,
+        twoWay: g.dataset.flow === 'both',
+        syncMode,
+        partsDef: beadParts(syncMode),
+        flowScale: Number.parseFloat(g.style.getPropertyValue('--flow-scale')) || 1,
+        slow: g.dataset.traffic === 'slow',
+        id: g.dataset.edgeId ?? '',
+        color,
+      });
+    }
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = outWidth;
+  canvas.height = outHeight;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('canvas');
+
+  const titleHeightPx = baseOptions.titleBlock ? 28 * tx.pictureScale : 0;
+  const frames: Uint8ClampedArray[] = [];
+
+  for (let index = 0; index < frameCount; index += 1) {
+    ctx.clearRect(0, 0, outWidth, outHeight);
+    ctx.drawImage(baseImg, 0, 0, outWidth, outHeight);
+
+    ctx.save();
+    if (titleHeightPx > 0) {
+      ctx.beginPath();
+      ctx.rect(0, 0, outWidth, Math.max(0, outHeight - titleHeightPx));
+      ctx.clip();
+    }
+    const phase = phaseForFrame(index);
+    for (const wire of wires) {
+      const positions = beadPositionsForPhase(wire.length, {
+        twoWay: wire.twoWay,
+        sync: wire.syncMode,
+        flowScale: wire.flowScale,
+        slow: wire.slow,
+        id: wire.id,
+        phase,
+        loopDurationMs,
+      });
+      for (const bead of positions) {
+        if (!bead.visible) continue;
+        const beadOpacity = bead.opacity ?? 1;
+        if (beadOpacity <= 0.01) continue;
+        for (const part of wire.partsDef) {
+          let along: number;
+          if (part.ring) {
+            const partPos = bead.pos - part.back;
+            if (partPos < 0 || partPos > wire.length) continue;
+            along = partPos;
+          } else {
+            if (bead.pos > wire.length) continue;
+            along = Math.max(0, Math.min(wire.length, bead.pos - part.back));
+          }
+          const pt = wire.path.getPointAtLength(bead.reverse ? wire.length - along : along);
+          const cx = (pt.x + wire.lx) * tx.scale + tx.dx;
+          const cy = (pt.y + wire.ly) * tx.scale + tx.dy;
+          const r = part.r * tx.scale;
+          const alpha = part.opacity * beadOpacity;
+
+          if (part.ring) {
+            ctx.globalAlpha = alpha;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy - r);
+            ctx.lineTo(cx + r, cy);
+            ctx.lineTo(cx, cy + r);
+            ctx.lineTo(cx - r, cy);
+            ctx.closePath();
+            ctx.fillStyle = sheetColor;
+            ctx.fill();
+            ctx.lineWidth = 2 * tx.scale;
+            ctx.lineJoin = 'round';
+            ctx.strokeStyle = wire.color;
+            ctx.stroke();
+          } else if (part.halo) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.globalAlpha = 0.16 * alpha;
+            ctx.fillStyle = wire.color;
+            ctx.fill();
+            ctx.globalAlpha = alpha;
+            ctx.lineWidth = 1.5 * tx.scale;
+            ctx.strokeStyle = wire.color;
+            ctx.stroke();
+          } else {
+            ctx.globalAlpha = alpha;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.fillStyle = part.core ? sheetColor : wire.color;
+            ctx.fill();
+          }
+        }
+      }
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+    frames.push(ctx.getImageData(0, 0, outWidth, outHeight).data);
+  }
+  return frames;
 }

@@ -412,7 +412,7 @@ export function generateStandaloneHtml(doc: DiagramDocument, options?: Standalon
       }
 
       return `
-        <g class="${edgeCls}" data-edge="${escapeHtml(e.id)}" data-tone="${escapeHtml(e.tone)}" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" data-animated="${e.animated ? 'true' : 'false'}" data-sync="${e.sync === 'async' ? 'async' : 'sync'}" data-flow="${escapeHtml(e.flow || 'forward')}" style="--flow-scale: ${flowScale(e.latencyMs)}">
+        <g class="${edgeCls}" data-edge="${escapeHtml(e.id)}" data-tone="${escapeHtml(e.tone)}" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" data-animated="${e.animated ? 'true' : 'false'}" data-sync="${e.sync === 'async' || e.sync === 'manual' ? e.sync : 'sync'}" data-flow="${escapeHtml(e.flow || 'forward')}" style="--flow-scale: ${flowScale(e.latencyMs)}">
           <path class="conduit-casing"${lane} d="${e.pathD}"/>
           <path class="conduit-glow"${lane} d="${e.pathD}"/>
           <path class="conduit-rail"${lane} d="${e.pathD}"/>

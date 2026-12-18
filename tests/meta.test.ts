@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { importMermaidOrBlueprint, serializeToBlueprintMarkdown } from '../src/core/parser.ts';
 import { renderDiagramSvg } from '../src/exporter/diagramSvg.ts';
+import { mapKeySvg } from '../src/exporter/mapKeySvg.ts';
 import {
   MAX_TAGS,
   allTags,
@@ -303,5 +304,16 @@ describe('SVG and PNG export legend (F-26)', () => {
     assert.match(svg, /data-map-key="true"/);
     assert.match(svg, /MAP KEY/);
     assert.match(svg, /PII &lt;data&gt;/);
+  });
+
+  it('keeps the exported MAP KEY clearly legible on wide or scaled-down Traffic exports', () => {
+    const doc = docWithNode();
+    doc.legend = [{ tone: 'blue', label: 'Primary flow', description: 'Sync' }];
+    const svg = mapKeySvg(doc, 2048, 1152, 'light', true, 0.64, true);
+    assert.match(svg, /font-size="14"/);
+    assert.match(svg, /stroke="#E0E5E4"/);
+    const scaleMatch = svg.match(/scale\(([0-9.]+)\)/);
+    assert.ok(scaleMatch, 'expected responsive scale on wide export');
+    assert.ok(Number(scaleMatch[1]) > 1.5);
   });
 });

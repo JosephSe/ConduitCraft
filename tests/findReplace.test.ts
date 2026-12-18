@@ -132,6 +132,8 @@ describe('bulk edit helpers', () => {
     assert.equal(setWireTone(doc.edges, 'rose'), true);
     assert.equal(setWireSync(doc.edges, 'async'), true);
     assert.equal(doc.edges[0].sync, 'async');
+    assert.equal(setWireSync(doc.edges, 'manual'), true);
+    assert.equal(doc.edges[0].sync, 'manual');
     assert.equal(setWireSync(doc.edges, 'sync'), true);
     assert.equal(doc.edges[0].sync, undefined);
   });

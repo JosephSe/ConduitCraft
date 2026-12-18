@@ -3,9 +3,11 @@ import { describe, it } from 'node:test';
 import { renderDiagramSvg } from '../src/exporter/diagramSvg.ts';
 import {
   GIF_FRAME_COUNT,
+  GIF_FRAME_DELAY_CS,
   encodeGif,
   gifFrameCount,
   gifFrameDashOffset,
+  gifFramePhase,
   gifPixelSize,
 } from '../src/exporter/gif.ts';
 import { createBlankDocument, createNodeFromStencil } from '../src/templates/presets.ts';
@@ -17,10 +19,16 @@ describe('gif export', () => {
     assert.deepEqual(gifPixelSize(3000, 1500), { width: 2048, height: 1024 });
     assert.equal(gifFrameCount(0), 1);
     assert.equal(gifFrameCount(2), GIF_FRAME_COUNT);
+    assert.ok(GIF_FRAME_COUNT >= 24);
+    assert.equal(GIF_FRAME_DELAY_CS, 5);
     const offsets = new Set(Array.from({ length: GIF_FRAME_COUNT }, (_, index) => gifFrameDashOffset(index)));
     assert.equal(offsets.size, GIF_FRAME_COUNT);
     assert.equal(gifFrameDashOffset(0), 0);
     assert.ok(gifFrameDashOffset(1) < 0);
+    const phases = Array.from({ length: GIF_FRAME_COUNT }, (_, index) => gifFramePhase(index));
+    assert.equal(phases[0], 0);
+    assert.ok(phases.every((p) => p >= 0 && p < 1));
+    assert.equal(new Set(phases).size, GIF_FRAME_COUNT);
   });
 
   it('draws a moving dash only on an animation frame', () => {
@@ -42,7 +50,7 @@ describe('gif export', () => {
     const still = renderDiagramSvg(doc);
     const moving = renderDiagramSvg(doc, { dashOffset: gifFrameDashOffset(3) });
     assert.doesNotMatch(still, /stroke-dashoffset=/);
-    assert.match(moving, /stroke-dasharray="8 10" stroke-dashoffset="-6.75"/);
+    assert.match(moving, /stroke-dasharray="8 10" stroke-dashoffset="-1\.5"/);
   });
 
   it('writes a looping GIF89a that is smaller than the raw frames', () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { routeDiagramEdges } from '../src/core/layout.ts';
-import { flowScale, hopDelayMs, isAsyncWire, latenciesBetween, layoutWireBadge, normalizeWireFields, wireLabelText } from '../src/core/wire.ts';
+import { effectiveWireSync, flowScale, hopDelayMs, isAsyncWire, isHumanNode, latenciesBetween, layoutWireBadge, normalizeWireFields, wireLabelText } from '../src/core/wire.ts';
 import { wireEndAngle, longestStraightRun } from '../src/core/wireGeom.ts';
 import { parseBlueprintJson, serializeBlueprintJson } from '../src/exporter/blueprintJson.ts';
 import { createBlankDocument, createNodeFromStencil } from '../src/templates/presets.ts';
@@ -55,10 +55,31 @@ describe('wire protocol, sync and latency (F-17)', () => {
       sync: 'async',
       latencyMs: 120,
     });
+    assert.deepEqual(normalizeWireFields({ sync: 'manual' }), { sync: 'manual' });
     assert.deepEqual(normalizeWireFields({ protocol: 'carrier-pigeon', sync: 'sync', latencyMs: -5 }), {});
     assert.deepEqual(normalizeWireFields({ latencyMs: Infinity }), {});
     assert.equal(isAsyncWire({ sync: 'async' }), true);
     assert.equal(isAsyncWire({}), false);
+
+    const actor = { kind: 'actor' as const };
+    const service = { kind: 'service' as const };
+    const manualInput = { kind: 'service' as const, shape: 'manual-input' as const };
+    const trapezoid = { kind: 'balancer' as const, shape: 'trapezoid' as const };
+    const marked = { kind: 'service' as const, markers: ['human' as const] };
+    assert.equal(isHumanNode(actor), true);
+    assert.equal(isHumanNode({ kind: 'actor', shape: 'pill' }, 'flowchart'), false);
+    assert.equal(isHumanNode(manualInput, 'flowchart'), true);
+    assert.equal(isHumanNode(trapezoid, 'flowchart'), true);
+    assert.equal(isHumanNode(trapezoid, 'architecture'), false);
+    assert.equal(isHumanNode(marked), true);
+    assert.equal(isHumanNode(service), false);
+
+    assert.equal(effectiveWireSync({}, actor, service, 'architecture'), 'manual');
+    assert.equal(effectiveWireSync({}, { kind: 'actor', shape: 'pill' }, service, 'flowchart'), 'sync');
+    assert.equal(effectiveWireSync({}, service, manualInput, 'flowchart'), 'manual');
+    assert.equal(effectiveWireSync({ sync: 'async' }, actor, service), 'async');
+    assert.equal(effectiveWireSync({ sync: 'manual' }, service, service), 'manual');
+    assert.equal(effectiveWireSync({}, service, service), 'sync');
   });
 
   it('round-trips through Blueprint JSON, which the share link and autosave also use', () => {
