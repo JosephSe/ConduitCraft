@@ -1522,11 +1522,10 @@ async function downloadDiagramGif(target: GifExport): Promise<void> {
         GIF_MAX_EDGE,
         encodeGifAsync,
         gifFrameCount,
-        gifFrameDashOffset,
         gifFramePhase,
         gifPixelSize,
       },
-      { loadPictureFonts, renderStagePictureSvg },
+      { loadPictureFonts, renderStagePictureSvg, renderTrafficGifFrames },
     ] = await Promise.all([
       import('../exporter/gif'),
       import('./stagePicture'),
@@ -1599,27 +1598,24 @@ async function downloadDiagramGif(target: GifExport): Promise<void> {
         : gifPixelSize(doc.stageWidth, doc.stageHeight);
     // 36 frames at 5 centiseconds (20 fps, 1.8s seamless loop) for smooth packet flow.
     const delayCs = GIF_FRAME_DELAY_CS;
-    const frames: Uint8ClampedArray[] = [];
-    for (let index = 0; index < frameCount; index += 1) {
-      const motion: StagePictureOptions =
-        frameCount === 1
-          ? {}
-          : {
-              dashOffset: gifFrameDashOffset(index),
-              trafficPhase: gifFramePhase(index),
-              trafficLoopMs: GIF_LOOP_DURATION_MS,
-            };
-      const options: StagePictureOptions = {
-        lens: 'traffic',
-        preserveSelection: app.selection.type === 'multi',
-        titleBlock: titleBlockEnabled(),
-        ...(view ? { currentView: true } : {}),
-        ...(wholeCrop ? { crop: wholeCrop } : {}),
-        ...motion,
-      };
-      const svg = renderStagePictureSvg(size.width, size.height, options);
-      frames.push(await rasterizeSvg(svg, size.width, size.height));
-    }
+    const baseOptions: StagePictureOptions = {
+      lens: 'traffic',
+      preserveSelection: app.selection.type === 'multi',
+      titleBlock: titleBlockEnabled(),
+      ...(view ? { currentView: true } : {}),
+      ...(wholeCrop ? { crop: wholeCrop } : {}),
+    };
+    const frames =
+      frameCount === 1
+        ? [await rasterizeSvg(renderStagePictureSvg(size.width, size.height, baseOptions), size.width, size.height)]
+        : await renderTrafficGifFrames(
+            size.width,
+            size.height,
+            baseOptions,
+            frameCount,
+            GIF_LOOP_DURATION_MS,
+            gifFramePhase,
+          );
     const gif = await encodeGifAsync({
       width: size.width,
       height: size.height,

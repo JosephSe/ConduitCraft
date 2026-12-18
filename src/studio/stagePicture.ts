@@ -40,6 +40,8 @@ export interface StagePictureOptions {
   trafficPhase?: number;
   /** Loop duration in ms used to align traffic bead speed with the GIF loop. */
   trafficLoopMs?: number;
+  /** Hide CSS stream capsules via data-beads without embedding SVG bead elements (for fast Canvas2D compositing). */
+  omitTrafficBeads?: boolean;
 }
 
 /**
@@ -532,11 +534,16 @@ function paintTrafficBeads(
   liveStage: HTMLElement,
   phase: number,
   loopDurationMs: number,
+  omitBeads = false,
 ): void {
   const liveGroups = [...liveStage.querySelectorAll<SVGGElement>('.conduit-group')];
   const cloneGroups = clone.querySelectorAll<SVGGElement>('.conduit-group');
   cloneGroups.forEach((g, index) => {
     if (g.dataset.animated !== 'true' || g.classList.contains('is-chaos-cut')) return;
+    if (omitBeads) {
+      g.dataset.beads = 'true';
+      return;
+    }
     const liveGroup = liveGroups[index];
     const livePath = liveGroup?.querySelector<SVGPathElement>('.conduit-stream');
     const clonePath = g.querySelector<SVGPathElement>('.conduit-stream');
@@ -759,7 +766,7 @@ export function renderStagePictureSvg(
   cleanClonedStage(clone, { preserveSelection: frame?.preserveSelection ?? (app.selection.type === 'multi') });
 
   if (frame?.lens === 'traffic') {
-    paintTrafficBeads(clone, liveStage, frame.trafficPhase ?? 0, frame.trafficLoopMs ?? 1800);
+    paintTrafficBeads(clone, liveStage, frame.trafficPhase ?? 0, frame.trafficLoopMs ?? 1800, Boolean(frame.omitTrafficBeads));
   }
   if (frame) paintScenario(clone, frame);
   if (crop) hideNotesOutside(clone, crop);
@@ -930,4 +937,242 @@ export function renderStagePictureSvg(
   ${outWidth >= 320 ? mapKeySvg(app.doc, outWidth, outHeight, currentScheme(), Boolean(frame?.titleBlock), pictureScale, frame?.lens === 'traffic') : ''}
   ${frame?.titleBlock ? titleBlockSvg(titleBlockFor(app.doc, pageInfo()), outWidth, outHeight, currentScheme(), pictureScale) : ''}
 </svg>`;
+}
+
+interface StageTransform {
+  scale: number;
+  dx: number;
+  dy: number;
+  pictureScale: number;
+}
+
+function computeStageTransform(
+  outWidth: number,
+  outHeight: number,
+  options?: StagePictureOptions,
+): StageTransform {
+  const liveViewport = viewport ?? (typeof document !== 'undefined' ? (document.getElementById('viewport') as HTMLElement) : null);
+  const stageWidth = Math.max(1, Math.round(app.doc.stageWidth));
+  const stageHeight = Math.max(1, Math.round(app.doc.stageHeight));
+  const currentView = Boolean(options?.currentView) && Boolean(liveViewport && liveViewport.clientWidth > 0 && liveViewport.clientHeight > 0);
+  const crop = !currentView && options?.crop && options.crop.width >= 1 && options.crop.height >= 1 ? options.crop : null;
+  const frameWidth = currentView && liveViewport
+    ? Math.max(1, Math.round(liveViewport.clientWidth))
+    : crop
+      ? Math.round(crop.width)
+      : stageWidth;
+  const frameHeight = currentView && liveViewport
+    ? Math.max(1, Math.round(liveViewport.clientHeight))
+    : crop
+      ? Math.round(crop.height)
+      : stageHeight;
+
+  if (currentView) {
+    const scale = app.scale || 1;
+    const panX = app.panX || 0;
+    const panY = app.panY || 0;
+    const viewFitScale = Math.min(outWidth / frameWidth, outHeight / frameHeight);
+    return {
+      scale: scale * viewFitScale,
+      dx: panX * viewFitScale,
+      dy: panY * viewFitScale,
+      pictureScale: viewFitScale,
+    };
+  }
+  if (crop) {
+    const cropScale = Math.min(outWidth / crop.width, outHeight / crop.height);
+    return {
+      scale: cropScale,
+      dx: -crop.x * cropScale,
+      dy: -crop.y * cropScale,
+      pictureScale: cropScale,
+    };
+  }
+  const fitScale = Math.min(outWidth / stageWidth, outHeight / stageHeight);
+  return {
+    scale: fitScale,
+    dx: 0,
+    dy: 0,
+    pictureScale: fitScale,
+  };
+}
+
+function loadSvgImage(svg: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('svg'));
+    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  });
+}
+
+function parseLaneOffset(transform: string | null): [number, number] {
+  if (!transform) return [0, 0];
+  const m = transform.match(/translate\(\s*([-\d.]+)(?:[\s,]+([-\d.]+))?\s*\)/);
+  if (!m) return [0, 0];
+  const lx = Number.parseFloat(m[1]) || 0;
+  const ly = Number.parseFloat(m[2] ?? '0') || 0;
+  return [lx, ly];
+}
+
+/**
+ * Rasterize the static Traffic diagram SVG once and composite animated bead frames on Canvas2D.
+ * Eliminates 36× DOM cloning and SVG decoding overhead while preserving exact Traffic bead rendering.
+ */
+export async function renderTrafficGifFrames(
+  outWidth: number,
+  outHeight: number,
+  baseOptions: StagePictureOptions,
+  frameCount: number,
+  loopDurationMs: number,
+  phaseForFrame: (index: number) => number,
+): Promise<Uint8ClampedArray[]> {
+  const baseSvg = renderStagePictureSvg(outWidth, outHeight, {
+    ...baseOptions,
+    lens: 'traffic',
+    omitTrafficBeads: true,
+  });
+  const baseImg = await loadSvgImage(baseSvg);
+  const tx = computeStageTransform(outWidth, outHeight, baseOptions);
+  const resolvedVars = getResolvedWlVariables();
+  const sheetColor = resolvedVars['--cc-sheet'] || '#FFFFFF';
+
+  const liveStage = stageWorld ?? (typeof document !== 'undefined' ? (document.getElementById('stage-world') as HTMLElement) : null);
+  interface CollectedWire {
+    path: SVGPathElement;
+    length: number;
+    lx: number;
+    ly: number;
+    twoWay: boolean;
+    syncMode: WireSync;
+    partsDef: ReturnType<typeof beadParts>;
+    flowScale: number;
+    slow: boolean;
+    id: string;
+    color: string;
+  }
+  const wires: CollectedWire[] = [];
+  if (liveStage) {
+    for (const g of liveStage.querySelectorAll<SVGGElement>('.conduit-group')) {
+      if (g.dataset.animated !== 'true' || g.classList.contains('is-chaos-cut')) continue;
+      const path = g.querySelector<SVGPathElement>('.conduit-stream');
+      if (!path?.getAttribute('d') || typeof path.getTotalLength !== 'function') continue;
+      const length = path.getTotalLength();
+      if (!(length > 1)) continue;
+      const [lx, ly] = parseLaneOffset(path.getAttribute('transform'));
+      const rawSync = g.dataset.beadMode ?? g.dataset.sync;
+      const syncMode: WireSync = rawSync === 'async' || rawSync === 'manual' ? rawSync : 'sync';
+      const tone = g.dataset.tone || 'blue';
+      const rawT = typeof getComputedStyle === 'function' ? getComputedStyle(g).getPropertyValue('--t').trim() : '';
+      const resolvedT = rawT ? resolveCssVariables(rawT, resolvedVars) : '';
+      const color =
+        (resolvedT && !resolvedT.startsWith('var(') ? resolvedT : '') ||
+        resolvedVars[`--cc-${tone}`] ||
+        resolvedVars['--cc-hair-2'] ||
+        '#1d4ed8';
+      wires.push({
+        path,
+        length,
+        lx,
+        ly,
+        twoWay: g.dataset.flow === 'both',
+        syncMode,
+        partsDef: beadParts(syncMode),
+        flowScale: Number.parseFloat(g.style.getPropertyValue('--flow-scale')) || 1,
+        slow: g.dataset.traffic === 'slow',
+        id: g.dataset.edgeId ?? '',
+        color,
+      });
+    }
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = outWidth;
+  canvas.height = outHeight;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('canvas');
+
+  const titleHeightPx = baseOptions.titleBlock ? 28 * tx.pictureScale : 0;
+  const frames: Uint8ClampedArray[] = [];
+
+  for (let index = 0; index < frameCount; index += 1) {
+    ctx.clearRect(0, 0, outWidth, outHeight);
+    ctx.drawImage(baseImg, 0, 0, outWidth, outHeight);
+
+    ctx.save();
+    if (titleHeightPx > 0) {
+      ctx.beginPath();
+      ctx.rect(0, 0, outWidth, Math.max(0, outHeight - titleHeightPx));
+      ctx.clip();
+    }
+    const phase = phaseForFrame(index);
+    for (const wire of wires) {
+      const positions = beadPositionsForPhase(wire.length, {
+        twoWay: wire.twoWay,
+        sync: wire.syncMode,
+        flowScale: wire.flowScale,
+        slow: wire.slow,
+        id: wire.id,
+        phase,
+        loopDurationMs,
+      });
+      for (const bead of positions) {
+        if (!bead.visible) continue;
+        const beadOpacity = bead.opacity ?? 1;
+        if (beadOpacity <= 0.01) continue;
+        for (const part of wire.partsDef) {
+          let along: number;
+          if (part.ring) {
+            const partPos = bead.pos - part.back;
+            if (partPos < 0 || partPos > wire.length) continue;
+            along = partPos;
+          } else {
+            if (bead.pos > wire.length) continue;
+            along = Math.max(0, Math.min(wire.length, bead.pos - part.back));
+          }
+          const pt = wire.path.getPointAtLength(bead.reverse ? wire.length - along : along);
+          const cx = (pt.x + wire.lx) * tx.scale + tx.dx;
+          const cy = (pt.y + wire.ly) * tx.scale + tx.dy;
+          const r = part.r * tx.scale;
+          const alpha = part.opacity * beadOpacity;
+
+          if (part.ring) {
+            ctx.globalAlpha = alpha;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy - r);
+            ctx.lineTo(cx + r, cy);
+            ctx.lineTo(cx, cy + r);
+            ctx.lineTo(cx - r, cy);
+            ctx.closePath();
+            ctx.fillStyle = sheetColor;
+            ctx.fill();
+            ctx.lineWidth = 2 * tx.scale;
+            ctx.lineJoin = 'round';
+            ctx.strokeStyle = wire.color;
+            ctx.stroke();
+          } else if (part.halo) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.globalAlpha = 0.16 * alpha;
+            ctx.fillStyle = wire.color;
+            ctx.fill();
+            ctx.globalAlpha = alpha;
+            ctx.lineWidth = 1.5 * tx.scale;
+            ctx.strokeStyle = wire.color;
+            ctx.stroke();
+          } else {
+            ctx.globalAlpha = alpha;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.fillStyle = part.core ? sheetColor : wire.color;
+            ctx.fill();
+          }
+        }
+      }
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+    frames.push(ctx.getImageData(0, 0, outWidth, outHeight).data);
+  }
+  return frames;
 }
